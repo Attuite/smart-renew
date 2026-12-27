@@ -1117,6 +1117,7 @@ body.home-step-2 .home-capability-stage{opacity:1;pointer-events:auto;transform:
 <!-- PAGE: COMMUNITY -->
 <div class="page" id="page-community">
 <section class="section project-detail-section"><div class="container"><div id="communityWorkspaceNav"></div>
+<div id="indicatorMap"></div>
 <div class="community-shell">
 <div class="community-map-wrap">
 <div id="communityMap"></div>
@@ -1440,6 +1441,15 @@ body.home-step-2 .home-capability-stage{opacity:1;pointer-events:auto;transform:
 </div><div class="footer-bottom">智更 Smart Renew · 城市更新体检工作台</div></div></footer>
 
 <script src="https://webapi.amap.com/maps?v=2.0&key=5b4f587b19bf8292d7618f66f38a4765"></script>
+<link rel="stylesheet" href="assets/health-workspace.css">
+<script src="assets/vendor/jszip.min.js"></script>
+<script src="assets/community-batch.js"></script>
+<script src="assets/health-spatial.js"></script>
+<script src="assets/health-core.js"></script>
+<script src="assets/health-word.js"></script>
+<script src="assets/health-bindings.js"></script>
+<script src="assets/health-workspace.js"></script>
+<script src="assets/health-map.js"></script>
 <script src="assets/data/city-health-standard-library-v1.js"></script>
 <script src="assets/project-data.js"></script>
 <script src="assets/site-structure.js"></script>
@@ -1479,11 +1489,20 @@ if(page==='new-project')setTimeout(function(){initProjectScopeMap();},200);
 if(page==='projects'){initProjectsAtlasMap(null,{});renderProjectsPage();}
 if(page==='detail')renderDetailPage();
 if(page==='analysis')renderAnalysisPage();
-if(page==='diagnostic'){diagnosticViewMode='dynamic';renderDiagnosticReport();}
+if(page==='diagnostic'){diagnosticViewMode='health';renderDiagnosticReport();}
 if(page==='ai-analysis')initAiAnalysisPage();
 if(page==='ai-config')initAiConfigPage();
 if(page==='text-config')initTextConfigPage();
-if(page==='community')setTimeout(async function(){await initCommunityMap();initCommunityForActiveProject();},200);
+HealthMap.dispose();
+document.getElementById('page-community').classList.toggle('indicator-only',page==='community'&&!!route.indicator);
+if(page==='community'){
+ if(route.indicator)HealthMap.open(route.projectId,route.indicator);
+ else setTimeout(async function(){
+   if(currentRoute!==route)return;
+   await initCommunityMap();
+   if(currentRoute===route)initCommunityForActiveProject();
+ },200);
+}
 if(page==='outcomes')renderOutcomesPage();
 if(page==='settings')renderSettingsPage();
 renderWorkspaceContext(route);
@@ -1528,7 +1547,7 @@ return new Promise(function(resolve){var geocoder=new AMap.Geocoder();geocoder.g
 function outcomeDate(value){var date=value?new Date(value):null;if(!date||Number.isNaN(date.getTime()))return'暂无更新记录';return date.toLocaleDateString('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit'});}
 function outcomeProjectModel(project,projectRecords){
 var issues=0,high=0,medium=0,low=0;projectRecords.forEach(function(record){var list=record.result&&Array.isArray(record.result.issues)?record.result.issues:[];issues+=list.length;list.forEach(function(issue){if(issue.severity==='high')high++;else if(issue.severity==='medium')medium++;else low++;});});
-var inventory=activeResidentialItems(project),hasScope=Boolean(outcomeProjectPoint(project)),hasInventory=inventory.length>0,hasAnalysis=projectRecords.length>0,hasSpace=Boolean(project.communityAnalysis),reportReady=hasAnalysis&&hasSpace,complete=[hasScope,hasInventory,hasAnalysis,hasSpace,reportReady].filter(Boolean).length;
+var inventory=activeResidentialItems(project),hasScope=Boolean(outcomeProjectPoint(project)),hasInventory=inventory.length>0,hasAnalysis=projectRecords.length>0,hasSpace=Boolean(project.communityAnalysis),reportReady=Object.values(project.healthBook?.results||{}).filter(item=>item.approved).length===57,complete=[hasScope,hasInventory,hasAnalysis,hasSpace,reportReady].filter(Boolean).length;
 var area=Number(project.scopeAreaSqKm)||0,summary=String(project.desc||'').trim();
 if(!summary)summary=(project.area||'该区域')+'已建立城市体检项目档案'+(area?'，已框选 '+area.toFixed(2)+' 平方公里体检范围':'')+'。当前已归档 '+projectRecords.length+' 次分析，确认 '+issues+' 个问题。';
 return{id:String(project.id),project:project,records:projectRecords,issues:issues,high:high,medium:medium,low:low,area:area,position:outcomeProjectPoint(project),positionSource:outcomeProjectPoint(project)?'项目范围':'待定位',reportReady:reportReady,completion:Math.round(complete/5*100),summary:summary,updatedAt:outcomeDate(project.updatedAt||project.createdAt)};
@@ -1662,6 +1681,8 @@ function projectAtlasPosition(project,index){if(project&&Array.isArray(project.s
  function projectManagementHealthModel(project,records,photoCount,projectList){
  var pid=String(project.id),archived=records.filter(function(record){return record.status==='archived';}),inventory=activeResidentialItems(project),hasScope=Array.isArray(project.scopeBoundary)&&project.scopeBoundary.length>=3,hasInventory=inventory.length>0,hasPhotos=Number(photoCount)>0,hasReview=archived.length>0,hasCommunity=!!project.communityAnalysis;
   var steps=[{key:'scope',label:'项目范围',done:hasScope,desc:hasScope?'已完成地图框选':'需要补充地图范围',href:'editProjectScope('+pid+')'},{key:'inventory',label:'住宅台账',done:hasInventory,desc:hasInventory?'已识别 '+inventory.length+' 个小区':'需要识别或补录住宅小区',href:"navigateTo('"+SmartRenewStructure.projectHash(pid,'ledger')+"')"},{key:'photos',label:'现场照片',done:hasPhotos,desc:hasPhotos?'已归档 '+Number(photoCount)+' 张照片':'需要进入照片档案上传照片',href:"navigateTo('"+SmartRenewStructure.projectHash(pid,'photos')+"')"},{key:'review',label:'人工复核',done:hasReview,desc:hasReview?'已归档 '+archived.length+' 批分析':'完成 AI 分析后需要人工复核',href:"navigateTo('"+SmartRenewStructure.projectHash(pid,'review')+"')"},{key:'community',label:'社区/街区',done:hasCommunity,desc:hasCommunity?'空间分析结论已保存':'需要定位并保存周边设施分析',href:"navigateTo('"+SmartRenewStructure.projectHash(pid,'community')+"')"}];
+ var savedIndicators=Object.values(project.healthBook?.results||{}).filter(item=>item.approved).length;
+ steps.push({key:'indicators',label:'指标库',done:savedIndicators===57,desc:'已提交核定 '+savedIndicators+' / 57 项，进入核查来源',href:"navigateTo('"+SmartRenewStructure.projectHash(pid,'indicators')+"')"});
  var completed=steps.filter(function(step){return step.done;}).length,percent=Math.round(completed/steps.length*100),next=steps.filter(function(step){return !step.done;})[0]||null;
    return{project:project,id:pid,steps:steps,completed:completed,percent:percent,next:next,archived:archived.length,projects:Array.isArray(projectList)?projectList:[]};
   }
@@ -1750,13 +1771,14 @@ return'<article class="project-record-card'+(active?' is-active':'')+'" data-pro
 async function renderDetailPage(){
 var hash=window.location.hash,pid=normalizeStorageKey(hash.split('/')[1]),main=document.getElementById('detailMain');
 if(pid===null){navigateTo('#projects');return;}
+if(currentRoute.projectView==='indicators')return HealthWorkspace.mount(main,pid,false);
 if(main)main.innerHTML='<div class="result-empty">正在读取项目档案...</div>';
 try{
 var loaded=await Promise.all([getProjectById(pid),getProjectRecords(pid),storageApi('/api/photos?projectId='+encodeURIComponent(pid)).catch(emptyItemsOnLocalFailure)]),p=loaded[0],allRecords=loaded[1],projectPhotos=loaded[2].items||[];if(!p){navigateTo('#projects');return;}
 setActiveProjectId(p.id);
 var records=allRecords.filter(function(r){return String(r.projectId)===String(p.id);}).sort(function(a,b){return new Date(b.timestamp)-new Date(a.timestamp);});
  var community=p.communityAnalysis||null,issues=buildDiagnosticIssueRows(records,community),stat=collectDiagnosticStats(records),communityTotal=getCommunityTotal(community),scopeStats=getProjectScopeStats(p);stat.images=countFieldPhotos(projectPhotos,p.id);
-var dataRecords=1+records.length+(community?1:0)+(p.residentialInventory?1:0),reportReady=records.length>0&&!!community;
+var dataRecords=1+records.length+(community?1:0)+(p.residentialInventory?1:0),reportReady=Object.values(p.healthBook?.results||{}).filter(item=>item.approved).length===57;
  var view=currentRoute&&currentRoute.projectView?currentRoute.projectView:'overview',viewTitle={overview:'项目概览',ledger:'住宅台账',photos:'照片档案',analysis:'住区分析',review:'人工复核',community:'社区／街区',indicators:'指标库',reports:'报告成果'}[view]||'项目概览';
 var openView=function(targetView){return function(){navigateTo(SmartRenewStructure.projectHash(p.id,targetView));};};
 projectOverviewDrawerData={
@@ -1766,14 +1788,14 @@ projectOverviewDrawerData={
  'menu-analysis':projectOverviewDrawerEntry('PROJECT MENU / 04','住区分析',['当前项目已保存 '+records.length+' 次 AI 分析。','进入后可新增分析并查看识别出的风险问题。'],'进入住区分析',openView('analysis')),
  'menu-review':projectOverviewDrawerEntry('PROJECT MENU / 05','人工复核',['当前共有 '+stat.total+' 个问题记录，其中高风险 '+stat.high+' 个、中风险 '+stat.medium+' 个、低风险 '+stat.low+' 个。','进入后可逐条确认、修正或驳回识别结果。'],'进入人工复核',openView('review')),
  'menu-community':projectOverviewDrawerEntry('PROJECT MENU / 06','社区／街区',['空间分析状态：'+(community?'已保存':'待完善')+'。','进入后可查看设施空间、周边业态和社区空间分析结果。'],'进入社区／街区',openView('community')),
- 'menu-indicators':projectOverviewDrawerEntry('PROJECT MENU / 07','指标库',['当前项目共汇总 '+stat.total+' 个问题指标。','进入后可查看问题类型、风险等级和项目指标数据。'],'进入指标库',openView('indicators')),
- 'menu-reports':projectOverviewDrawerEntry('PROJECT MENU / 08','报告成果',['报告状态：'+(reportReady?'已具备生成条件':'仍需补齐关键数据')+'。','进入后可查看成果生成状态和整治建议。'],'进入报告成果',openView('reports')),
+ 'menu-indicators':projectOverviewDrawerEntry('PROJECT MENU / 07','指标库',['住房、小区、街区、城区共 57 项指标。','核查台账、正式问题和空间分析，补充原始量并核定结果。'],'进入指标库',openView('indicators')),
+ 'menu-reports':projectOverviewDrawerEntry('PROJECT MENU / 08','报告成果',['报告状态：'+(reportReady?'指标已填齐，需校核':'可预览初稿，待补数据')+'。','进入后可查看成果生成状态和整治建议。'],'进入报告成果',openView('reports')),
  scope:projectOverviewDrawerEntry('PROJECT KPI','项目范围',['当前范围：'+scopeStats.areaLabel,scopeStats.hasBoundary?'地图框选边界已保存，可继续查看或编辑。':'尚未保存有效地图范围，需要补充项目档案。'],scopeStats.hasBoundary?'编辑项目档案':'补充项目范围',function(){editProjectScope(p.id);}),
  communities:projectOverviewDrawerEntry('PROJECT KPI','住宅小区',['当前有效住宅小区：'+scopeStats.communityCount+' 个。',scopeStats.hasInventory?'数据来自当前项目住宅台账。':'住宅台账尚未完成范围识别。'],'进入住宅台账',openView('ledger')),
  buildings:projectOverviewDrawerEntry('PROJECT KPI','楼栋数量',['当前记录：'+scopeStats.buildingLabel+'。','可在住宅台账中查看楼栋明细并补录待完善项。'],'查看楼栋台账',openView('ledger')),
  households:projectOverviewDrawerEntry('PROJECT KPI','住宅户数',['当前记录：'+scopeStats.householdLabel+'。','可在住宅台账中查看住户统计和待补录项。'],'查看住户台账',openView('ledger')),
  issues:projectOverviewDrawerEntry('PROJECT KPI','问题数量',['当前共 '+stat.total+' 个问题：高风险 '+stat.high+' 个、中风险 '+stat.medium+' 个、低风险 '+stat.low+' 个。','进入人工复核后可查看每条问题的具体内容。'],'进入人工复核',openView('review')),
- report:projectOverviewDrawerEntry('PROJECT KPI','报告状态',[reportReady?'住区分析和社区／街区空间分析均已保存，已具备报告生成条件。':'当前仍需补齐住区分析或社区／街区空间分析，报告暂不能完整生成。'],'进入报告成果',openView('reports')),
+ report:projectOverviewDrawerEntry('PROJECT KPI','报告状态',[reportReady?'四维指标已提交核定，请核查变更并校核章节。':'可先预览 Word 初稿，在指标库补齐待核数据。'],'进入报告成果',openView('reports')),
  database:projectOverviewDrawerEntry('DATA OVERVIEW','数据库记录',['当前项目汇总 '+dataRecords+' 条数据记录。','包括项目档案、住宅台账、AI 分析和空间分析等已保存数据。'],'查看项目概览',openView('overview')),
  'ai-batches':projectOverviewDrawerEntry('DATA OVERVIEW','AI 分析批次',['当前已保存 '+records.length+' 次 AI 分析。','进入住区分析可查看每个批次的识别结果、照片和处理状态。'],'进入住区分析',openView('analysis')),
  photos:projectOverviewDrawerEntry('DATA OVERVIEW','现场照片',['当前项目共有 '+stat.images+' 张现场照片。','进入照片档案可查看照片归属、来源及对应记录。'],'查看照片档案',openView('photos')),
@@ -1791,14 +1813,15 @@ attachProjectDataHubDirectContent(projectOverviewDrawerData,p,scopeStats,stat,re
 projectKpiPreviewData=buildProjectKpiPreviewData(p,scopeStats,stat,issues,records,community,reportReady);
 projectDataHubSelectionKey='overall';
 var heading='<div class="project-db-heading"><div><div class="section-tag">PROJECT WORKSPACE</div><h2>'+escapeHtml(viewTitle)+'</h2><p>当前所有操作与数据均归属于 '+escapeHtml(p.name||'未命名体检项目')+'，切换栏目不会丢失项目上下文。</p></div><div style="display:flex;gap:8px;flex-wrap:wrap;"><a class="btn btn-primary btn-sm" href="'+SmartRenewStructure.projectHash(p.id,'analysis')+'">新增住区分析</a><a class="btn btn-outline btn-sm" href="'+SmartRenewStructure.projectHash(p.id,'community')+'">更新空间分析</a></div></div>';
-var kpis='<div class="project-db-kpis">'+projectDatabaseKpiHtml('项目范围',scopeStats.areaLabel,scopeStats.hasBoundary?'地图框选边界':'待补充范围','scope')+projectDatabaseKpiHtml('住宅小区',scopeStats.communityCount+' 个',scopeStats.hasInventory?'边界内有效台账':'待完成范围识别','communities')+projectDatabaseKpiHtml('楼栋数量',scopeStats.buildingLabel,scopeStats.buildingPending?'存在待补录项':'已核实','buildings')+projectDatabaseKpiHtml('住宅户数',scopeStats.householdLabel,scopeStats.householdPending?'存在待补录项':'已核实','households')+projectDatabaseKpiHtml('问题数量',stat.total+' 个','高 '+stat.high+' · 中 '+stat.medium+' · 低 '+stat.low,'issues')+projectDatabaseKpiHtml('报告状态',reportReady?'可生成':'待完善',reportReady?'关键数据已具备':'需补齐住区与空间分析','report')+'</div>';
+var kpis='<div class="project-db-kpis">'+projectDatabaseKpiHtml('项目范围',scopeStats.areaLabel,scopeStats.hasBoundary?'地图框选边界':'待补充范围','scope')+projectDatabaseKpiHtml('住宅小区',scopeStats.communityCount+' 个',scopeStats.hasInventory?'边界内有效台账':'待完成范围识别','communities')+projectDatabaseKpiHtml('楼栋数量',scopeStats.buildingLabel,scopeStats.buildingPending?'存在待补录项':'已核实','buildings')+projectDatabaseKpiHtml('住宅户数',scopeStats.householdLabel,scopeStats.householdPending?'存在待补录项':'已核实','households')+projectDatabaseKpiHtml('问题数量',stat.total+' 个','高 '+stat.high+' · 中 '+stat.medium+' · 低 '+stat.low,'issues')+projectDatabaseKpiHtml('报告状态',reportReady?'待校核':'待完善',reportReady?'核查来源与章节':'进入指标库核定数据','report')+'</div>';
 var bodies={
-overview:'<div class="project-overview-focus">'+projectDatabasePanel('项目档案',projectBasicsHtml(p,scopeStats))+projectScopePreviewHtml(p,scopeStats)+'<div class="project-overview-side">'+projectDatabasePanel('风险概览',projectRiskOverviewHtml(stat))+projectDatabasePanel('成果状态','<div class="project-overview-status"><div><span>报告成果</span><strong>'+(reportReady?'可生成':'待完善')+'</strong></div><div><span>住区分析</span><strong>'+records.length+' 次</strong></div><div><span>空间分析</span><strong>'+(community?'已完成':'待完善')+'</strong></div><div><span>现场照片</span><strong>'+stat.images+' 张</strong></div></div>')+'</div></div>'+kpis+'<div class="project-data-hub"><aside class="project-data-hub-index">'+projectDatabasePanel('数据概览',projectDatabaseFactsHtml(dataRecords,records.length,stat.images,communityTotal,p))+projectDatabasePanel('工作进度',projectDatabaseWorkflowHtml(p,records,community,scopeStats))+'</aside><section class="project-data-hub-stage" id="projectDataHubStage" aria-live="polite">'+projectDataHubOverallHtml(p,scopeStats,stat,records,community,communityTotal,dataRecords,reportReady)+'</section></div>',
+overview:'<div class="project-overview-focus">'+projectDatabasePanel('项目档案',projectBasicsHtml(p,scopeStats))+projectScopePreviewHtml(p,scopeStats)+'<div class="project-overview-side">'+projectDatabasePanel('风险概览',projectRiskOverviewHtml(stat))+projectDatabasePanel('成果状态','<div class="project-overview-status"><div><span>报告成果</span><strong>'+(reportReady?'待校核':'待完善')+'</strong></div><div><span>住区分析</span><strong>'+records.length+' 次</strong></div><div><span>空间分析</span><strong>'+(community?'已完成':'待完善')+'</strong></div><div><span>现场照片</span><strong>'+stat.images+' 张</strong></div></div>')+'</div></div>'+kpis+'<div class="project-data-hub"><aside class="project-data-hub-index">'+projectDatabasePanel('数据概览',projectDatabaseFactsHtml(dataRecords,records.length,stat.images,communityTotal,p))+projectDatabasePanel('工作进度',projectDatabaseWorkflowHtml(p,records,community,scopeStats))+'</aside><section class="project-data-hub-stage" id="projectDataHubStage" aria-live="polite">'+projectDataHubOverallHtml(p,scopeStats,stat,records,community,communityTotal,dataRecords,reportReady)+'</section></div>',
 ledger:'<div class="project-db-tab-section">'+projectDatabasePanel('住宅台账',projectScopeDatabaseHtml(p,scopeStats))+'</div>',
 review:'<div class="project-db-tab-section">'+projectDatabasePanel('待复核批次',projectReviewDatabaseHtml(records,p))+'</div><div class="project-db-tab-section" id="projectReviewWorkspace"><section class="project-db-panel"><h3>复核工作区</h3><div id="projectReviewContext" class="housing-indicator-note">请选择一条识别记录进行人工复核。</div><div class="form-group" style="max-width:360px;margin:16px 0;"><label><span class="required">复核人员</span></label><input class="form-input" id="projectReviewReviewer" placeholder="填写本次结果复核人员"></div><div class="result-summary-card" id="projectReviewSummary"></div><div class="dashboard-grid filterable-stats" id="projectReviewStatsGrid"></div><div id="projectReviewAnnotationGallery"></div><div class="review-toolbar" id="projectReviewToolbar"></div><div id="projectReviewIssueFilterHint" style="display:none;font-size:.8rem;color:var(--text-muted);margin-bottom:16px;"></div><div id="projectReviewIssueList"></div></section></div>',
-indicators:projectHousingIndicatorHtml(p,records,projectPhotos),
+indicators:'',
 reports:'<div class="project-db-grid">'+projectDatabasePanel('报告生成状态',projectReportStatusHtml(records,community))+projectDatabasePanel('整治建议',projectAdvicePreviewHtml(issues,community))+'</div><div style="margin-top:18px;"><a class="btn btn-primary" href="'+SmartRenewStructure.projectHash(p.id,'reports')+'">进入报告成果</a></div>'
 };
+if(location.hash!==hash)return;
 if(main)main.innerHTML=(view==='indicators'?'':heading)+(bodies[view]||bodies.overview);
 if(view==='overview')setTimeout(function(){initProjectOverviewMap(p);},80);
 if(view==='review'&&records.length){var selected=records.find(function(record){return String(record.id)===String(activeProjectReviewRecordId);})||records.find(function(record){return record.status==='reviewing';})||records[0];activeProjectReviewRecordId=String(selected.id);setTimeout(function(){renderProjectReviewRecord(selected.id);},40);}
@@ -1808,7 +1831,7 @@ if(view==='review'&&records.length){var selected=records.find(function(record){r
 function projectHubPanel(title,body){return'<section style="background:#fff;border:1px solid var(--border-default);padding:22px;"><h3 style="font-size:1rem;color:var(--ink-900);margin-bottom:14px;">'+escapeHtml(title)+'</h3>'+body+'</section>';}
 function projectDatabasePanel(title,body){return'<section class="project-db-panel"><h3>'+escapeHtml(title)+'</h3>'+body+'</section>';}
 function projectOverviewDrawerEntry(kicker,title,details,cta,action){return{kicker:kicker,title:title,details:details||[],cta:cta||'进入对应项目块',action:action};}
-function projectDataHubOverallHtml(project,scopeStats,stat,records,community,communityTotal,dataRecords,reportReady){var updated=new Date(project.updatedAt||project.createdAt||Date.now()).toLocaleDateString('zh-CN'),projectId=String(project.id);return'<div class="project-data-hub-stage-inner"><header class="project-data-hub-head"><div><span class="project-data-hub-kicker">PROJECT DATA COLLECTION</span><h3>项目整体数据归集</h3><p>'+escapeHtml(project.name||'未命名体检项目')+' 的范围、住宅台账、现场数据、问题识别、空间分析与报告成果统一汇总在这里。</p></div><span class="project-data-hub-badge">'+(reportReady?'成果可生成':'持续归集')+'</span></header><div class="project-data-hub-metrics"><div class="project-data-hub-metric"><strong>'+escapeHtml(scopeStats.areaLabel)+'</strong><span>项目范围</span></div><div class="project-data-hub-metric"><strong>'+scopeStats.communityCount+' 个</strong><span>住宅小区</span></div><div class="project-data-hub-metric"><strong>'+escapeHtml(scopeStats.buildingLabel)+'</strong><span>楼栋数量</span></div><div class="project-data-hub-metric"><strong>'+escapeHtml(scopeStats.householdLabel)+'</strong><span>住宅户数</span></div></div><div class="project-data-hub-sections"><section class="project-data-hub-section"><h4>数据资产</h4><div><span>数据库记录</span><strong>'+dataRecords+' 条</strong></div><div><span>AI 分析批次</span><strong>'+records.length+' 次</strong></div><div><span>现场照片</span><strong>'+stat.images+' 张</strong></div><div><span>设施空间</span><strong>'+communityTotal+' 个</strong></div></section><section class="project-data-hub-section"><h4>问题与成果</h4><div><span>问题总数</span><strong>'+stat.total+' 个</strong></div><div><span>风险分布</span><strong>高 '+stat.high+' · 中 '+stat.medium+' · 低 '+stat.low+'</strong></div><div><span>空间分析</span><strong>'+(community?'已保存':'待完善')+'</strong></div><div><span>报告状态</span><strong>'+(reportReady?'可生成':'待完善')+'</strong></div></section></div><div class="project-data-hub-footer"><button type="button" class="btn btn-primary project-data-hub-enter" onclick="editProjectScope('+projectId+')"><span>编辑项目档案 · 更新于 '+escapeHtml(updated)+'</span><span>→</span></button></div></div>';}
+function projectDataHubOverallHtml(project,scopeStats,stat,records,community,communityTotal,dataRecords,reportReady){var updated=new Date(project.updatedAt||project.createdAt||Date.now()).toLocaleDateString('zh-CN'),projectId=String(project.id);return'<div class="project-data-hub-stage-inner"><header class="project-data-hub-head"><div><span class="project-data-hub-kicker">PROJECT DATA COLLECTION</span><h3>项目整体数据归集</h3><p>'+escapeHtml(project.name||'未命名体检项目')+' 的范围、住宅台账、现场数据、问题识别、空间分析与报告成果统一汇总在这里。</p></div><span class="project-data-hub-badge">'+(reportReady?'成果可生成':'持续归集')+'</span></header><div class="project-data-hub-metrics"><div class="project-data-hub-metric"><strong>'+escapeHtml(scopeStats.areaLabel)+'</strong><span>项目范围</span></div><div class="project-data-hub-metric"><strong>'+scopeStats.communityCount+' 个</strong><span>住宅小区</span></div><div class="project-data-hub-metric"><strong>'+escapeHtml(scopeStats.buildingLabel)+'</strong><span>楼栋数量</span></div><div class="project-data-hub-metric"><strong>'+escapeHtml(scopeStats.householdLabel)+'</strong><span>住宅户数</span></div></div><div class="project-data-hub-sections"><section class="project-data-hub-section"><h4>数据资产</h4><div><span>数据库记录</span><strong>'+dataRecords+' 条</strong></div><div><span>AI 分析批次</span><strong>'+records.length+' 次</strong></div><div><span>现场照片</span><strong>'+stat.images+' 张</strong></div><div><span>设施空间</span><strong>'+communityTotal+' 个</strong></div></section><section class="project-data-hub-section"><h4>问题与成果</h4><div><span>问题总数</span><strong>'+stat.total+' 个</strong></div><div><span>风险分布</span><strong>高 '+stat.high+' · 中 '+stat.medium+' · 低 '+stat.low+'</strong></div><div><span>空间分析</span><strong>'+(community?'已保存':'待完善')+'</strong></div><div><span>报告状态</span><strong>'+(reportReady?'待校核':'待完善')+'</strong></div></section></div><div class="project-data-hub-footer"><button type="button" class="btn btn-primary project-data-hub-enter" onclick="editProjectScope('+projectId+')"><span>编辑项目档案 · 更新于 '+escapeHtml(updated)+'</span><span>→</span></button></div></div>';}
 function projectDataHubDate(value){if(!value)return'暂无';var date=new Date(value);return Number.isNaN(date.getTime())?String(value):date.toLocaleString('zh-CN');}
 function projectDataHubTableHtml(headers,rows){if(!rows||!rows.length)return'<div class="project-data-hub-empty">暂无已保存记录</div>';return'<div class="project-data-hub-table-wrap"><table class="project-data-hub-table"><thead><tr>'+headers.map(function(header){return'<th>'+escapeHtml(header)+'</th>';}).join('')+'</tr></thead><tbody>'+rows.map(function(row){return'<tr>'+row.map(function(cell){return'<td>'+escapeHtml(cell==null||cell===''?'暂无':String(cell))+'</td>';}).join('')+'</tr>';}).join('')+'</tbody></table></div>';}
 function projectDataHubRecordIssues(record){if(record&&Array.isArray(record.reviewIssues)&&record.reviewIssues.length)return record.reviewIssues;return record&&record.result&&Array.isArray(record.result.issues)?record.result.issues:[];}
@@ -1841,7 +1864,7 @@ document.addEventListener('keydown',function(event){var target=event.target.clos
 function buildProjectKpiPreviewData(project,scopeStats,stat,issues,records,community,reportReady){
 var inventory=activeResidentialItems(project),boundary=Array.isArray(project&&project.scopeBoundary)?project.scopeBoundary:[],communityRows=inventory.slice(0,3).map(function(item){var totals=scopeItemTotals(item);return{label:item.name||'未命名小区',value:(totals.buildingCount==null?'楼栋待补':totals.buildingCount+' 栋')+' · '+(totals.householdCount==null?'户数待补':totals.householdCount+' 户')};}),buildingRows=inventory.slice().sort(function(a,b){return(parseInt(scopeItemTotals(b).buildingCount,10)||0)-(parseInt(scopeItemTotals(a).buildingCount,10)||0);}).slice(0,3).map(function(item){var total=scopeItemTotals(item).buildingCount;return{label:item.name||'未命名小区',value:total==null?'待补录':total+' 栋'};}),householdRows=inventory.slice().sort(function(a,b){return(parseInt(scopeItemTotals(b).householdCount,10)||0)-(parseInt(scopeItemTotals(a).householdCount,10)||0);}).slice(0,3).map(function(item){var total=scopeItemTotals(item).householdCount;return{label:item.name||'未命名小区',value:total==null?'待补录':total+' 户'};}),issueNames=(issues||[]).slice(0,3).map(function(issue){return issue.title||issue.name;}).filter(Boolean),archived=records.filter(function(record){return record.status==='archived';}).length;
 if(!communityRows.length)communityRows=[{label:'住宅台账',value:'暂无小区记录'}];if(!buildingRows.length)buildingRows=[{label:'楼栋明细',value:'暂无已保存数据'}];if(!householdRows.length)householdRows=[{label:'住户明细',value:'暂无已保存数据'}];
-return{scope:{label:'项目范围',title:project.name||'未命名体检项目',value:scopeStats.areaLabel,items:[{label:'地图边界点',value:boundary.length+' 个'},{label:'项目位置',value:project.area||project.administrativeArea||'待补充'},{label:'边界状态',value:scopeStats.hasBoundary?'已保存':'待框选'}],note:'直接读取当前项目档案中的地图范围数据。'},communities:{label:'住宅小区',title:'边界内住宅台账',value:scopeStats.communityCount+' 个',items:communityRows,note:'展示住宅台账中当前有效的小区及其已保存楼栋、户数。'},buildings:{label:'楼栋数量',title:'各小区楼栋明细',value:scopeStats.buildingLabel,items:buildingRows,note:scopeStats.buildingPending?'部分小区仍有楼栋数量待补录。':'当前小区楼栋数据均已核实。'},households:{label:'住宅户数',title:'各小区住户明细',value:scopeStats.householdLabel,items:householdRows,note:scopeStats.householdPending?'部分小区仍有住宅户数待补录。':'当前小区住户数据均已核实。'},issues:{label:'问题数量',title:'项目风险问题',value:stat.total+' 个',items:[{label:'高风险',value:stat.high+' 个'},{label:'中风险',value:stat.medium+' 个'},{label:'低风险',value:stat.low+' 个'}],note:issueNames.length?'当前问题：'+issueNames.join('；'):'当前项目暂无已保存的问题记录。'},report:{label:'报告状态',title:'成果生成条件',value:reportReady?'可生成':'待完善',items:[{label:'住区分析批次',value:records.length+' 次'},{label:'已归档复核',value:archived+' 次'},{label:'空间分析',value:community?'已保存':'待完成'}],note:reportReady?'住区分析与空间分析数据已具备，可进入报告成果。':'还需补齐住区分析或空间分析数据。'}};
+return{scope:{label:'项目范围',title:project.name||'未命名体检项目',value:scopeStats.areaLabel,items:[{label:'地图边界点',value:boundary.length+' 个'},{label:'项目位置',value:project.area||project.administrativeArea||'待补充'},{label:'边界状态',value:scopeStats.hasBoundary?'已保存':'待框选'}],note:'直接读取当前项目档案中的地图范围数据。'},communities:{label:'住宅小区',title:'边界内住宅台账',value:scopeStats.communityCount+' 个',items:communityRows,note:'展示住宅台账中当前有效的小区及其已保存楼栋、户数。'},buildings:{label:'楼栋数量',title:'各小区楼栋明细',value:scopeStats.buildingLabel,items:buildingRows,note:scopeStats.buildingPending?'部分小区仍有楼栋数量待补录。':'当前小区楼栋数据均已核实。'},households:{label:'住宅户数',title:'各小区住户明细',value:scopeStats.householdLabel,items:householdRows,note:scopeStats.householdPending?'部分小区仍有住宅户数待补录。':'当前小区住户数据均已核实。'},issues:{label:'问题数量',title:'项目风险问题',value:stat.total+' 个',items:[{label:'高风险',value:stat.high+' 个'},{label:'中风险',value:stat.medium+' 个'},{label:'低风险',value:stat.low+' 个'}],note:issueNames.length?'当前问题：'+issueNames.join('；'):'当前项目暂无已保存的问题记录。'},report:{label:'报告状态',title:'成果生成条件',value:reportReady?'待校核':'待完善',items:[{label:'住区分析批次',value:records.length+' 次'},{label:'已归档复核',value:archived+' 次'},{label:'空间分析',value:community?'已保存':'待完成'}],note:reportReady?'请在报告成果中确认指标来源并校核章节。':'请在指标库补齐原始输入并核定结果。'}};
 }
 function positionProjectKpiPreview(target,preview){var rect=target.getBoundingClientRect(),width=preview.offsetWidth,height=preview.offsetHeight,left=rect.right+12,top=rect.top;if(left+width>window.innerWidth-16)left=rect.left-width-12;if(left<16)left=Math.max(16,Math.min(rect.left,window.innerWidth-width-16));top=Math.max(16,Math.min(top,window.innerHeight-height-16));preview.style.left=left+'px';preview.style.top=top+'px';}
 function showProjectKpiPreview(target,key){var data=projectKpiPreviewData[key],preview=document.getElementById('projectKpiPreview');if(!data||!preview)return;clearTimeout(projectKpiPreviewTimer);if(projectKpiPreviewTarget&&projectKpiPreviewTarget!==target)projectKpiPreviewTarget.setAttribute('aria-expanded','false');projectKpiPreviewTarget=target;target.setAttribute('aria-expanded','true');document.getElementById('projectKpiPreviewLabel').textContent=data.label;document.getElementById('projectKpiPreviewTitle').textContent=data.title;document.getElementById('projectKpiPreviewValue').textContent=data.value;document.getElementById('projectKpiPreviewList').innerHTML=(data.items||[]).map(function(item){return'<div class="project-kpi-preview-item"><span>'+escapeHtml(item.label)+'</span><strong>'+escapeHtml(item.value)+'</strong></div>';}).join('');document.getElementById('projectKpiPreviewNote').textContent=data.note||'';preview.classList.remove('is-visible');void preview.offsetWidth;preview.classList.add('is-visible');preview.setAttribute('aria-hidden','false');positionProjectKpiPreview(target,preview);}
@@ -1972,14 +1995,14 @@ function toggleReviewOverview(open){var shade=document.getElementById('reviewOve
 function projectIssueDatabaseHtml(issues){if(!issues.length)return'<div class="result-empty" style="padding:26px 12px;">当前还没有住区问题或社区/街区设施短板。完成照片识别、社区定位后，结果会自动进入这里。</div>';var rows=issues.map(function(issue,index){return'<tr><td>'+(index+1)+'</td><td>'+escapeHtml(issue.source||'住区识别')+'</td><td>'+escapeHtml(issue.title)+'</td><td>'+escapeHtml(issue.severity)+'</td><td>'+escapeHtml(issue.location)+'</td><td>'+escapeHtml(issue.suggestion)+'</td></tr>';}).join('');return'<p class="housing-indicator-note">问题台账同时汇总现场照片识别结果、人工复核中未驳回的问题，以及社区/街区定位后生成的设施短板候选。</p><div class="project-record-table-wrap"><table class="project-record-table"><thead><tr><th>序号</th><th>来源</th><th>问题名称</th><th>风险等级</th><th>问题位置</th><th>处置建议</th></tr></thead><tbody>'+rows+'</tbody></table></div>';}
 function detailInfoItem(k,v){return'<div class="detail-info-item"><div class="detail-info-label">'+escapeHtml(k)+'</div><div class="detail-info-val">'+escapeHtml(v)+'</div></div>';}
  function projectStageLabel(stage){return({survey:'现状摸底 / 体检',planning:'更新方案编制',implementation:'项目实施',operation:'运营复评'})[stage]||stage||'待补充';}
- function projectBasicsHtml(p,stats){return'<div style="display:grid;gap:10px;font-size:.9rem;color:var(--text-secondary);">'+hubLine('项目名称',p.name||'未命名')+hubLine('项目位置',p.area||'未填写')+hubLine('行政区划',p.administrativeArea||'待补充')+hubLine('项目类型',typeMap[p.type]||'体检项目')+hubLine('更新阶段',projectStageLabel(p.stage))+hubLine('更新方向',p.renewalType||'待补充')+hubLine('责任单位',p.responsibleUnit||'待补充')+hubLine('计划周期',p.plannedPeriod||'待补充')+hubLine('体检范围',p.scope||'待补充')+hubLine('项目说明',p.desc||'待补充')+'</div><p class="scope-data-note" style="margin:18px 0;">项目范围是住宅台账、现场照片和后续分析的归属基础。概览地图仅只读展示已保存范围。</p><button class="btn btn-primary btn-sm" onclick="editProjectScope('+p.id+')">'+(stats.hasBoundary?'编辑项目档案':'补充项目档案')+'</button>';}
+ function projectBasicsHtml(p,stats){var pop=HealthCore.residentsFor(p);return'<div style="display:grid;gap:10px;font-size:.9rem;color:var(--text-secondary);">'+hubLine('项目名称',p.name||'未命名')+hubLine('项目位置',p.area||'未填写')+hubLine('行政区划',p.administrativeArea||'待补充')+hubLine('项目类型',typeMap[p.type]||'体检项目')+hubLine('更新阶段',projectStageLabel(p.stage))+hubLine('更新方向',p.renewalType||'待补充')+hubLine('责任单位',p.responsibleUnit||'待补充')+hubLine('计划周期',p.plannedPeriod||'待补充')+hubLine('体检范围',p.scope||'待补充')+hubLine('片区常住人口',pop.count?Number(pop.count).toLocaleString('zh-CN')+' 人':pop.conflict?'数据不一致':'待补充')+hubLine('项目说明',p.desc||'待补充')+'</div><p class="scope-data-note" style="margin:18px 0;">项目范围是住宅台账、现场照片和后续分析的归属基础。概览地图仅只读展示已保存范围。</p><button class="btn btn-primary btn-sm" onclick="editProjectScope('+p.id+')">'+(stats.hasBoundary?'编辑项目档案':'补充项目档案')+'</button> <a class="btn btn-outline btn-sm" href="'+SmartRenewStructure.projectHash(p.id,'indicators')+'/residents">片区常住人口</a>';}
 function projectDimensionHtml(p,stat,records,community,counts){
 var communityTotal=getCommunityTotal(community);
 var dims=[
 {name:'住房维度',tag:'好房子',status:records.length?'已启动':'待分析',desc:'结构安全、燃气安全、楼道安全、围护安全、管线管道、适老化、节能与数字化。',meta:records.length+' 次AI分析 · '+stat.total+' 个隐患问题',action:'openProjectAi('+p.id+')',btn:'进入AI分析',color:'var(--red-500)'},
 {name:'小区/社区维度',tag:'好小区、好社区',status:community?'已启动':'待分析',desc:'养老、托育、幼儿园、小学、停车充电、公共活动空间、步行道、垃圾分类、物业与智慧社区。',meta:community?'公共服务 '+(counts.cat1||0)+' · 便民商业 '+(counts.cat2||0):'需完成项目周边定位搜索',action:'openProjectCommunity('+p.id+')',btn:'社区分析',color:'var(--green-500)'},
-{name:'街区维度',tag:'活力街区',status:community?'可研判':'待补充',desc:'中学、运动场、文化活动中心、公园绿化、乱停乱放、老旧商业街区、老旧厂区、老旧街区更新。',meta:community?'周边设施空间 '+communityTotal+' 个':'依托社区/街区维度与后续街区指标库',action:'openProjectCommunity('+p.id+')',btn:'查看周边',color:'#2563eb'},
-{name:'城区/城市维度',tag:'好城区',status:'待接入',desc:'生态宜居、历史文化保护、产城融合、职住平衡、安全韧性、智慧高效等城市级指标。',meta:'后续接入城区指标填报与年度对比',action:"showToast('城区/城市维度将在指标库阶段接入','info')",btn:'指标库预留',color:'var(--amber-500)'}
+{name:'街区维度',tag:'活力街区',status:community?'可研判':'待补充',desc:'中学、运动场、文化活动中心、公园绿化、乱停乱放、老旧商业街区、老旧厂区、老旧街区更新。',meta:community?'周边设施空间 '+communityTotal+' 个':'可在指标库核对街区数据',action:'openProjectCommunity('+p.id+')',btn:'查看周边',color:'#2563eb'},
+{name:'城区/城市维度',tag:'好城区',status:'已接入',desc:'生态宜居、历史文化保护、产城融合、职住平衡、安全韧性、智慧高效等城市级指标。',meta:'城区维度 22 项指标',action:"navigateTo('"+SmartRenewStructure.projectHash(p.id,'indicators')+"')",btn:'进入指标库',color:'var(--amber-500)'}
 ];
 return'<p style="font-size:.88rem;color:var(--text-secondary);line-height:1.8;margin-bottom:16px;">基础档案建立后，项目按手册拆分为四个体检维度。每个维度独立采集数据、形成问题，再统一进入问题清单、整治建议清单和体检报告。</p><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;" class="hub-dimension-grid">'+dims.map(function(d){return'<div style="border:1px solid var(--border-default);background:var(--bg-elevated);padding:18px;display:flex;flex-direction:column;gap:12px;min-height:220px;"><div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;"><div><div style="font-size:.76rem;color:'+d.color+';font-weight:800;margin-bottom:5px;">'+escapeHtml(d.tag)+'</div><h4 style="font-size:1.05rem;color:var(--ink-900);margin:0;">'+escapeHtml(d.name)+'</h4></div><span style="font-size:.72rem;border:1px solid var(--border-default);background:#fff;padding:4px 8px;color:var(--text-secondary);white-space:nowrap;">'+escapeHtml(d.status)+'</span></div><p style="font-size:.84rem;color:var(--text-secondary);line-height:1.75;margin:0;flex:1;">'+escapeHtml(d.desc)+'</p><div style="font-size:.8rem;color:var(--ink-700);font-weight:600;">'+escapeHtml(d.meta)+'</div><button class="btn btn-outline btn-sm" style="align-self:flex-start;" onclick="'+d.action+'">'+escapeHtml(d.btn)+'</button></div>';}).join('')+'</div>';
 }
@@ -2023,7 +2046,7 @@ function formatDashboardDate(value){if(!value)return'时间未记录';var date=n
 
 function escapeHtml(v){return String(v==null?'':v).replace(/[&<>"']/g,function(m){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m];});}
 
-var diagnosticViewMode='dynamic',diagnosticReportContext=null,diagnosticReportLoadCache={projectId:'',promise:null,data:null};
+var diagnosticViewMode='health',diagnosticReportContext=null,diagnosticReportLoadCache={projectId:'',promise:null,data:null};
 var diagnosticPdfPath='assets/reports/mianyang-2025-city-health-report.pdf';
 var diagnosticPdfObjectUrl='';
 var diagnosticPdfCurrentPage=1;
@@ -2039,8 +2062,17 @@ var diagnosticPdfToc=[
 {title:'附件2：问题清单及整治清单',page:235,level:0},{title:'住房维度问题及整治清单',page:235,level:1},{title:'社区维度问题及整治清单',page:239,level:1},{title:'街区维度问题及整治清单',page:242,level:1},{title:'城区维度问题及整治清单',page:260,level:1},
 {title:'附件3：城市更新重点项目库建议清单',page:261,level:0}
 ];
-function setDiagnosticView(mode){var next=mode==='dynamic'?'dynamic':'template';if(next===diagnosticViewMode)return;diagnosticViewMode=next;renderDiagnosticReport();}
-function diagnosticViewSwitch(){return'<div class="report-view-switch"><button class="btn '+(diagnosticViewMode==='dynamic'?'btn-primary':'btn-outline')+' btn-sm" onclick="setDiagnosticView(\'dynamic\')">项目数据预览</button><button class="btn '+(diagnosticViewMode==='template'?'btn-primary':'btn-outline')+' btn-sm" onclick="setDiagnosticView(\'template\')">Word 正式模板</button><span class="report-source-note">黄色内容需要人工审核；审核通过后自动取消黄色标记</span></div>';}
+function setDiagnosticView(mode){
+ if(mode===diagnosticViewMode)return;
+ diagnosticViewMode=mode;
+ renderDiagnosticReport();
+}
+function diagnosticViewSwitch(){
+ const labels={health:'指标报告',dynamic:'AI 辅助编稿',template:'原 Word 模板'};
+ return '<div class="report-view-switch">'+Object.keys(labels).map(mode=>
+   `<button class="btn ${diagnosticViewMode===mode?'btn-primary':'btn-outline'} btn-sm" onclick="setDiagnosticView('${mode}')">${labels[mode]}</button>`).join('')+
+   (diagnosticViewMode==='health'?'':'<span class="report-source-note">独立草稿保留原有内容。请在「指标报告」中查看最新核定值和导出成果。</span>')+'</div>';
+}
 function invalidateDiagnosticReportCache(projectId){if(!projectId||String(diagnosticReportLoadCache.projectId)===String(projectId))diagnosticReportLoadCache={projectId:'',promise:null,data:null};}
 function loadDiagnosticReportData(projectId){var key=String(projectId||'');if(diagnosticReportLoadCache.projectId===key){if(diagnosticReportLoadCache.data)return Promise.resolve(diagnosticReportLoadCache.data);if(diagnosticReportLoadCache.promise)return diagnosticReportLoadCache.promise;}var promise=Promise.all([getProjectById(projectId),getAllRecords(),storageApi('/api/issues?projectId='+encodeURIComponent(projectId)).catch(emptyItemsOnLocalFailure),storageApi('/api/photos?projectId='+encodeURIComponent(projectId)).catch(emptyItemsOnLocalFailure),storageApi('/api/reports?projectId='+encodeURIComponent(projectId)).catch(emptyItemsOnLocalFailure)]).then(function(values){var data={project:values[0],allRecords:values[1]||[],officialIssueData:values[2]||{items:[]},photoData:values[3]||{items:[]},reportData:values[4]||{items:[]}};if(diagnosticReportLoadCache.projectId===key){diagnosticReportLoadCache.data=data;diagnosticReportLoadCache.promise=null;}return data;}).catch(function(error){if(diagnosticReportLoadCache.projectId===key)diagnosticReportLoadCache={projectId:'',promise:null,data:null};throw error;});diagnosticReportLoadCache={projectId:key,promise:promise,data:null};return promise;}
 function renderDiagnosticPdfViewer(){var root=document.getElementById('diagnosticReportRoot');if(!root)return;var toc=diagnosticPdfToc.map(function(item,index){return'<button class="pdf-toc-item level-'+item.level+(index===0?' active':'')+'" data-page="'+item.page+'" onclick="openDiagnosticPdfPage('+item.page+',this)"><span>'+escapeHtml(item.title)+'</span><span class="pdf-toc-page">'+item.page+'</span></button>';}).join('');root.innerHTML=diagnosticViewSwitch()+'<div class="pdf-reader"><aside class="pdf-toc"><div class="pdf-toc-head"><h2>报告目录</h2><p>点击章节跳转到 PDF 对应页</p></div><nav class="pdf-toc-list" aria-label="体检报告目录">'+toc+'</nav></aside><main class="pdf-stage"><div class="pdf-toolbar"><strong>绵阳市2025年城市体检报告</strong><span id="diagnosticPdfPageLabel">第 1 / 264 页</span><button type="button" onclick="openDiagnosticPdfWindow()" style="margin-left:auto;border:0;background:transparent;color:var(--spice-300);font:inherit;font-size:.76rem;cursor:pointer;">在新窗口打开</button></div><div id="diagnosticPdfLoading" style="display:flex;align-items:center;justify-content:center;height:100%;color:#fff;font-size:.84rem;">正在载入 264 页完整报告...</div><iframe class="pdf-frame" id="diagnosticPdfFrame" title="绵阳市2025年城市体检总报告" style="display:none;"></iframe></main></div>';loadDiagnosticPdf(1);}
@@ -2050,18 +2082,21 @@ async function openDiagnosticPdfWindow(){if(!diagnosticPdfObjectUrl)await loadDi
 
 async function renderDiagnosticReport(){
 var root=document.getElementById('diagnosticReportRoot');if(!root)return;
+if(diagnosticViewMode==='health')return HealthWorkspace.mount(root,getActiveProjectId(),true);
 if(diagnosticViewMode==='template'){root.innerHTML=diagnosticViewSwitch()+'<div id="wordTemplateEditorRoot"><div class="result-empty">正在载入当前项目的独立 Word 报告...</div></div>';reportTemplateEditor.load(document.getElementById('wordTemplateEditorRoot'),getActiveProjectId());return;}
 root.innerHTML='<div class="result-empty">正在汇总项目档案与分析结果...</div>';
 try{
 var id=getActiveProjectId();if(id&&window.reportTemplateEditor&&reportTemplateEditor.preload)reportTemplateEditor.preload(id);var loaded=id?await loadDiagnosticReportData(id):null,project=loaded&&loaded.project;
 if(!project){root.innerHTML='<div class="result-empty"><h3 style="font-size:1rem;color:var(--ink-900);margin-bottom:8px;">请先选择体检项目</h3><p>体检报告需要挂接到具体项目，并自动读取该项目下的 AI 分析和社区/街区维度分析结果。</p><div style="margin-top:18px;"><a href="#projects" class="btn btn-primary" data-nav="projects">选择项目</a></div></div>';return;}
+var indicatorResults=await HealthWorkspace.facts(id);
+if(diagnosticViewMode!=='dynamic'||String(getActiveProjectId())!==String(id))return;
 var allRecords=loaded.allRecords;
 var records=allRecords.filter(function(r){return String(r.projectId)===String(project.id);}).sort(function(a,b){return new Date(b.timestamp)-new Date(a.timestamp);});
 var officialIssueData=loaded.officialIssueData,officialIssues=officialIssueData.items||[],photoData=loaded.photoData,reportData=loaded.reportData,reportVersions=reportData.items||[],stat={images:countFieldPhotos(photoData.items||[],project.id),total:officialIssues.length,high:0,medium:0,low:0},community=project.communityAnalysis||null,communityTotal=getCommunityTotal(community);officialIssues.forEach(function(issue){if(issue.severity==='high')stat.high++;else if(issue.severity==='low')stat.low++;else stat.medium++;});
 var communityCounts=community&&community.counts?community.counts:{cat1:0,cat2:0,cat3:0,cat4:0};
 var reportReady=officialIssues.length>0&&community;
 var issueRows=officialIssues.map(function(issue){var meta=analysisSeverityMeta[issue.severity]||analysisSeverityMeta.medium;return{problemCode:issue.problemCode||'',indicatorCode:issue.indicatorCode||'',title:(issue.problemCode?issue.problemCode+' · ':'')+(issue.title||issue.type||issue.categoryName||'未命名问题'),category:issue.categoryName||issue.type||'',severity:meta.label,severityCode:issue.severity||'medium',location:issue.location||issue.position||'待定位',description:issue.description||issue.desc||'',evidence:issue.evidence||issue.reason||'',suggestion:issue.suggestion||'待评估',reviewStatus:issue.reviewStatus||issue.status||'待确认',sourceAnalysisId:issue.analysisId||issue.recordId||'',imageIndex:issue.imageIndex==null?'':issue.imageIndex};});
-diagnosticReportContext={project:project,records:records,community:community,communityCounts:communityCounts,stat:stat,issueRows:issueRows};
+diagnosticReportContext={indicatorResults:indicatorResults,project:project,records:records,community:community,communityCounts:communityCounts,stat:stat,issueRows:issueRows};
 var aiDraft=project.aiReportDraft&&project.aiReportDraft.content?project.aiReportDraft:null,reportBody=aiDraft?reportAiNarrative(aiDraft):reportChapter('一、工作概述','本报告围绕城市更新项目体检工作要求，结合项目基础档案、现场图像智能识别结果和社区/街区设施服务半径分析，对项目现状问题、服务短板和更新方向进行综合研判。报告中的工作背景、分析方法、章节结构为通用制式内容；项目名称、位置、风险点、设施数量、问题清单和行动建议由前序分析页面自动汇总填入。')+reportProjectBasics(project)+reportAiChapter(stat,records)+reportCommunityChapter(community,communityCounts)+reportJudgementChapter(stat,community)+reportActionChapter(stat,community);
 var communityReady=community?'<span style="color:var(--green-600);font-weight:700;">已完成</span>':'<span style="color:var(--amber-600);font-weight:700;">待分析</span>';
 var aiReady=records.length>0?'<span style="color:var(--green-600);font-weight:700;">已完成</span>':'<span style="color:var(--amber-600);font-weight:700;">待分析</span>';
@@ -2074,7 +2109,7 @@ root.innerHTML=diagnosticViewSwitch()+'<div style="display:flex;justify-content:
 +diagnosticMetricCard('项目档案','已建档',project.area||'未填写位置','var(--blue-500)')
 +diagnosticMetricCard('住区维度',records.length+' 次',stat.images+' 张照片 · '+stat.total+' 个问题','var(--red-500)')
 +diagnosticMetricCard('社区/街区维度',community?communityTotal+' 个设施空间':'待定位搜索',communityReady,'var(--green-500)')
-+diagnosticMetricCard('报告状态',reportReady?'可生成':'待完善',reportStatus,'var(--amber-500)')
++diagnosticMetricCard('报告状态',reportReady?'待校核':'待完善',reportStatus,'var(--amber-500)')
 +'</div>'
 +'<div style="display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:24px;align-items:start;" class="diagnostic-layout">'
 +'<article style="background:#fff;border:1px solid var(--border);border-radius:8px;box-shadow:var(--shadow-sm);padding:34px;line-height:1.85;color:var(--ink-700);">'
@@ -2278,7 +2313,7 @@ var aiReportSections=[
 {key:'actions',title:'七、行动建议',focus:'按照近期、中期、长期分段提出详细行动建议，引用已有数据说明任务重点、复核方式和后续评估要求。'}
 ];
 function reportIssueFacts(issue){return{problemCode:issue.problemCode||'',indicatorCode:issue.indicatorCode||'',title:issue.title||issue.type||issue.categoryName||'未命名问题',category:issue.categoryName||issue.type||'',severity:issue.severity||'',location:issue.location||issue.position||'',description:issue.description||issue.desc||'',evidence:issue.evidence||issue.reason||'',suggestion:issue.suggestion||'',reviewStatus:issue.reviewStatus||issue.status||'',imageIndex:issue.imageIndex==null?'':issue.imageIndex};}
-function diagnosticReportFacts(context){var project=context.project,scope=getProjectScopeStats(project),communities=activeResidentialItems(project),community=context.community,categories=community?getCategoriesForDimension(community.dimension):{};return{project:{name:project.name||'',area:project.area||'',administrativeArea:project.administrativeArea||'',type:typeMap[project.type]||project.type||'体检项目',stage:projectStageLabel(project.stage),renewalType:project.renewalType||'',responsibleUnit:project.responsibleUnit||'',plannedPeriod:project.plannedPeriod||'',scope:project.scope||'',description:project.desc||'',scopeArea:scope.areaLabel,buildingTotal:scope.buildingKnown?(scope.buildingTotal+(scope.buildingPending?'（部分小区待补充）':'')):'待补充',householdTotal:scope.householdKnown?(scope.householdTotal+(scope.householdPending?'（部分小区待补充）':'')):'待补充'},housing:{communityCount:communities.length,communities:communities.slice(0,60).map(function(item){var totals=scopeItemTotals(item);return{name:item.name||'未命名小区',address:item.address||'',buildingCount:totals.buildingCount==null?'待补充':totals.buildingCount,householdCount:totals.householdCount==null?'待补充':totals.householdCount,source:item.source||item.sourceLabel||''};})},analysis:{batchCount:context.records.length,photoCount:context.stat.images,summary:{issueTotal:context.stat.total,high:context.stat.high,medium:context.stat.medium,low:context.stat.low},officialIssues:context.issueRows.slice(0,120),batches:context.records.slice(0,40).map(function(record,index){var issues=getRecordLedgerIssues(record);return{sequence:index+1,id:record.id||'',analysisType:record.analysisType||record.type||'住区隐患分析',time:record.timestamp||record.createdAt||'',photoCount:record.imagesCount||0,status:record.status||'',model:record.model||record.provider||'',summary:record.result&&record.result.summary||record.summary||'',recognizedIssues:issues.slice(0,80).map(reportIssueFacts)};})},community:community?{dimension:community.dimensionLabel||community.dimension||'社区／街区',place:community.place||community.query||'',scope:community.scopeLabel||'',radiusKm:community.radiusKm||community.radius||'',facilityTotal:getCommunityTotal(community),rawTotal:community.rawTotal||0,categories:Object.keys(context.communityCounts||{}).map(function(key){var meta=categories[key]||{};return{key:key,name:meta.name||meta.shortName||key,count:context.communityCounts[key]||0};}),conclusion:community.conclusion||'',advice:community.advice||'',gapAnalysis:community.gapAnalysis||null}:null};}
+function diagnosticReportFacts(context){var project=context.project,scope=getProjectScopeStats(project),communities=activeResidentialItems(project),community=context.community,categories=community?getCategoriesForDimension(community.dimension):{};return{indicatorResults:context.indicatorResults,project:{name:project.name||'',area:project.area||'',administrativeArea:project.administrativeArea||'',type:typeMap[project.type]||project.type||'体检项目',stage:projectStageLabel(project.stage),renewalType:project.renewalType||'',responsibleUnit:project.responsibleUnit||'',plannedPeriod:project.plannedPeriod||'',scope:project.scope||'',description:project.desc||'',scopeArea:scope.areaLabel,buildingTotal:scope.buildingKnown?(scope.buildingTotal+(scope.buildingPending?'（部分小区待补充）':'')):'待补充',householdTotal:scope.householdKnown?(scope.householdTotal+(scope.householdPending?'（部分小区待补充）':'')):'待补充'},housing:{communityCount:communities.length,communities:communities.slice(0,60).map(function(item){var totals=scopeItemTotals(item);return{name:item.name||'未命名小区',address:item.address||'',buildingCount:totals.buildingCount==null?'待补充':totals.buildingCount,householdCount:totals.householdCount==null?'待补充':totals.householdCount,source:item.source||item.sourceLabel||''};})},analysis:{batchCount:context.records.length,photoCount:context.stat.images,summary:{issueTotal:context.stat.total,high:context.stat.high,medium:context.stat.medium,low:context.stat.low},officialIssues:context.issueRows.slice(0,120),batches:context.records.slice(0,40).map(function(record,index){var issues=getRecordLedgerIssues(record);return{sequence:index+1,id:record.id||'',analysisType:record.analysisType||record.type||'住区隐患分析',time:record.timestamp||record.createdAt||'',photoCount:record.imagesCount||0,status:record.status||'',model:record.model||record.provider||'',summary:record.result&&record.result.summary||record.summary||'',recognizedIssues:issues.slice(0,80).map(reportIssueFacts)};})},community:community?{dimension:community.dimensionLabel||community.dimension||'社区／街区',place:community.place||community.query||'',scope:community.scopeLabel||'',radiusKm:community.radiusKm||community.radius||'',facilityTotal:getCommunityTotal(community),rawTotal:community.rawTotal||0,categories:Object.keys(context.communityCounts||{}).map(function(key){var meta=categories[key]||{};return{key:key,name:meta.name||meta.shortName||key,count:context.communityCounts[key]||0};}),conclusion:community.conclusion||'',advice:community.advice||'',gapAnalysis:community.gapAnalysis||null}:null};}
 function normalizeReportSectionText(text,title){var value=String(text||'').replace(/\r\n?/g,'\n').trim();if(title&&value.indexOf(title)===0)value=value.slice(title.length).replace(/^\s*[：:]?\s*/,'');return value.split('\n').map(function(line){var clean=line.replace(/^[\s　]+/,'').trimEnd();return clean?'　　'+clean:'';}).join('\n').replace(/[\s　]+$/,'');}
 function composeAiReportContent(sections){return(sections||[]).map(function(section){return(section.title||'')+'\n'+(section.content||'');}).join('\n\n');}
 var aiReportTask={running:false,timer:null,startedAt:0,progress:0,projectId:null,currentSection:''};
@@ -3035,8 +3070,14 @@ cat12:{name:'智能化改造',shortName:'智慧设施',icon:'📡',color:'#9333e
 ]}
 },block:{
 cat1:{name:'公共服务设施',shortName:'公共服务',icon:'🏫',color:'#2563eb',queries:[
-{label:'中学教育',keyword:'中学|初中|高中|完全中学',poiTypes:'141200'},
-{label:'文化活动',keyword:'文化活动中心|文化馆|图书馆|青少年宫|老年活动中心',poiTypes:'080000|140000'},
+{label:'中学教育',keyword:'中学|初中|九年一贯制学校|完全中学',poiTypes:'141200'},
+{label:'养老服务',keyword:'养老院|日间照料中心|养老服务站|敬老院'},
+{label:'医疗卫生',keyword:'社区卫生服务中心|社区卫生服务站|医院|卫生院'},
+{label:'商业服务',keyword:'商场|超市|餐厅|银行|邮政局|电信营业厅'},
+{label:'综合服务',keyword:'社区服务中心|综合服务中心|街道办事处|文化活动中心|司法所'},
+{label:'图书馆',keyword:'图书馆'},
+{label:'消防站点',keyword:'消防救援站|消防站|消防救援大队'},
+{label:'文化活动',keyword:'文化活动中心|文化馆|青少年宫|老年活动中心|文化活动站|群众艺术馆',poiTypes:'080000|140000'},
 {label:'体育设施',keyword:'体育馆|运动场|篮球场|足球场|健身中心|多功能运动场',poiTypes:'080000'}
 ]},
 cat2:{name:'公共活动与绿化空间',shortName:'绿化活动',icon:'🌳',color:'#16a34a',queries:[
@@ -3047,18 +3088,19 @@ cat2:{name:'公共活动与绿化空间',shortName:'绿化活动',icon:'🌳',co
 cat3:{name:'交通秩序与可达性',shortName:'交通秩序',icon:'🅿️',color:'#d97706',queries:[
 {label:'停车设施',keyword:'停车场|停车楼|路侧停车|公共停车场',poiTypes:'150900'},
 {label:'公共交通',keyword:'公交站|地铁站|公共自行车|共享单车',poiTypes:'150000'},
+{label:'桥隧通道',keyword:'桥梁|跨河桥|大桥|过河隧道|跨河隧道'},
 {label:'慢行节点',keyword:'天桥|地下通道|人行道|步行街',poiTypes:'190000|150000'}
 ]},
 cat4:{name:'更新潜力对象',shortName:'更新潜力',icon:'🏗️',color:'#7c3aed',queries:[
 {label:'老旧商业',keyword:'商业街|步行街|商场|市场|批发市场|老旧商业街',poiTypes:'060000|050000'},
-{label:'老旧厂区',keyword:'产业园|工业园|厂区|仓库|创意园|物流园',poiTypes:'120000|170000'},
-{label:'街区活力',keyword:'历史街区|文化街区|夜市|文创园|商业中心',poiTypes:'110000|060000|080000'}
+{label:'老旧厂区',keyword:'产业园|工业园|厂区|仓库|创意园|物流园|老厂区|工业遗址',poiTypes:'120000|170000'},
+{label:'街区活力',keyword:'历史街区|文化街区|夜市|文创园|商业中心|历史文化街区|老街|老旧街区',poiTypes:'110000|060000|080000'}
 ]}
 }};
 function getCommunityCategories(){return communityCategorySets[activeCommunityDimension]||communityCategorySets.community;}
 function getCommunityDimensionLabel(){return activeCommunityDimension==='block'?'街区维度':'社区维度';}
 var communityMarkerMap={},highlightedItem=null,communitySelectedProjectId=null,activeCommunityCategoryFilter=null;
-var communitySearchInstances={},communitySearchToken=0,communityPageSize=50,communityMaxPages=5;
+var communityStoredProject=null,communitySearchToken=0;
 
 async function initCommunityMap(){
 if(communityMap){try{communityMap.setFitView();}catch(e){}return;}
@@ -3074,20 +3116,50 @@ communityMap.on('click',function(e){if(!communitySelectedProjectId){showToast('�
 }
 
 async function initCommunityForActiveProject(){
+communitySearchToken++;communityStoredProject=null;
 var panel=document.getElementById('communityProjectPanel'),input=document.getElementById('communitySearchInput'),emptyEl=document.getElementById('communityResultEmpty'),contentEl=document.getElementById('communityResultContent'),statsEl=document.getElementById('communityStats'),projEl=document.getElementById('communityProjects'),conclusion=document.getElementById('communityConclusion');
 communitySelectedProjectId=null;
 activeCommunityDimension='community';
 activeCommunityCategoryFilter=null;
 communityScopeMode='project';communityProjectBoundary=[];communityProjectScopeCenter=null;
-var projectId=currentRoute&&currentRoute.projectId?currentRoute.projectId:getActiveProjectId(),project=projectId?await getProjectById(projectId):null;
-if(panel){if(!project){panel.innerHTML='<div class="cli-name">未找到当前项目</div><div class="cli-meta">请从项目管理进入社区／街区分析。</div>';}else{panel.innerHTML='<div class="cli-name">'+escapeHtml(project.name||'未命名体检项目')+'</div><div class="cli-meta" style="margin-bottom:12px;">分析结果直接保存到当前项目。</div><div><div class="cli-meta" style="margin-bottom:6px;">分析维度</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;"><button class="csb-pill active" id="communityDimCommunity" onclick="setCommunityDimension(\'community\')" style="width:100%;">社区维度</button><button class="csb-pill" id="communityDimBlock" onclick="setCommunityDimension(\'block\')" style="width:100%;">街区维度</button></div></div><div id="communityProjectHint" class="cli-meta" style="margin-top:8px;">请确认位置后点击“定位”开始地图搜索。</div>';}}
+var projectId=currentRoute&&currentRoute.projectId?currentRoute.projectId:getActiveProjectId(),project=projectId?await freshCommunityProject(projectId):null;
+if(panel){if(!project){panel.innerHTML='<div class="cli-name">未找到当前项目</div><div class="cli-meta">请从项目管理进入社区／街区分析。</div>';}else{panel.innerHTML='<div class="cli-name">'+escapeHtml(project.name||'未命名体检项目')+'</div><div class="cli-meta" style="margin-bottom:12px;">分析结果直接保存到当前项目。</div><div><div class="cli-meta" style="margin-bottom:6px;">分析维度</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;"><button class="csb-pill active" id="communityDimCommunity" onclick="setCommunityDimension(\'community\')" style="width:100%;">社区维度</button><button class="csb-pill" id="communityDimBlock" onclick="setCommunityDimension(\'block\')" style="width:100%;">街区维度</button></div></div><button type="button" id="communityBatchButton" class="csb-pill" style="width:100%;margin-top:8px" onclick="runCommunityBatch()">一次检索社区和街区</button><div id="communityProjectHint" class="cli-meta" style="margin-top:8px;">请确认位置后点击“定位”开始地图搜索。</div>';}}
 if(input)input.value='';
 if(emptyEl){emptyEl.style.display='block';emptyEl.innerHTML='<div class="empty-icon">🏘️</div><h4>请选择项目</h4><p>选择项目后，使用项目位置定位并检索周边业态</p>';}
 if(contentEl)contentEl.style.display='none';if(statsEl)statsEl.innerHTML='';if(projEl)projEl.innerHTML='';if(conclusion)conclusion.style.display='none';
 if(communityMarker){try{communityMap.remove(communityMarker);}catch(e){}communityMarker=null;}
 if(communityCircle){try{communityMap.remove(communityCircle);}catch(e){}communityCircle=null;}
 if(communityScopePolygon){try{communityMap.remove(communityScopePolygon);}catch(e){}communityScopePolygon=null;}
-if(project)await chooseCommunityProject(project.id);
+if(project){
+ await chooseCommunityProject(project.id);
+ const request=window.healthMapRequest;
+ window.healthMapRequest=null;
+ if(request?.projectId===String(project.id))setCommunityDimension(request.dimension);
+ else if(communityMarker||communityScopeMode==='project'){
+   const cached=CommunityBatch.saved(project,getCommunitySearchScope());
+   if(cached.community||cached.block||CommunityBatch.pending(project,getCommunitySearchScope()))setCommunityDimension(cached.community?'community':'block');
+ }
+}
+}
+async function freshCommunityProject(id){
+ try{
+   await ensureServerStorage();
+   const p=await storageApi('/api/projects/'+id);
+   projectReadCache[id]=p;
+   return p;
+ }catch(e){
+   if(!allowBrowserStorageFallback())throw e;
+   return getProjectById(id);
+ }
+}
+async function runCommunityBatch(){
+ if(communityScopeMode==='circle'&&!communityMarker)return searchCommunityLocation();
+ if(communityScopeMode==='project'&&!communityMarker){
+   const point=communityProjectScopeCenter;
+   setCommunityCenter(point[0],point[1],communityStoredProject.name,true);
+ }
+ const force=Object.keys(CommunityBatch.saved(communityStoredProject,getCommunitySearchScope())).length===2;
+ await refreshCommunityResults(force);
 }
 
 async function chooseCommunityProject(id){
@@ -3096,12 +3168,25 @@ var input=document.getElementById('communitySearchInput'),hint=document.getEleme
 if(!communitySelectedProjectId){if(input)input.value='';if(hint)hint.textContent='选择项目后，再点击“定位”开始地图搜索。';return;}
 var project=await getProjectById(communitySelectedProjectId);
 if(!project)return;
+communityStoredProject=project;
 communityProjectBoundary=normalizeCommunityBoundary(project.scopeBoundary);
 communityProjectScopeCenter=resolveCommunityBoundaryCenter(project,communityProjectBoundary);
 communityScopeMode=communityProjectBoundary.length>=3?'project':'circle';
 syncCommunityScopeControls();
 if(input)input.value=project.area||project.name||'';
-if(hint)hint.textContent=communityScopeMode==='project'?'已选择：'+project.name+'。定位后将按项目实际边界检索。':'当前项目尚无有效边界，将使用圆形范围检索。';
+const storedScope=communityProjectScope(project);
+if(storedScope?.mode==='circle'){
+ communityCenter=storedScope.center.slice();
+ document.getElementById('communityRadius').value=String(storedScope.radiusKm);
+ document.querySelectorAll('#communityRadiusPills [data-km]').forEach(p=>p.classList.toggle('active',+p.dataset.km===storedScope.radiusKm));
+}
+const cache=CommunityBatch.saved(project,getCommunitySearchScope());
+var batchButton=document.getElementById('communityBatchButton');
+if(batchButton)batchButton.textContent=Object.keys(cache).length===2?'重新检索全部':'一次补齐社区和街区';
+if(hint)hint.textContent=communityScopeMode==='project'?'按项目实际边界统计，两个维度共享检索结果。':'当前项目尚无有效边界，将使用圆形范围检索。';
+if(storedScope&&Object.keys(cache).length){
+ setCommunityCenter(storedScope.center[0],storedScope.center[1],project.name,true);
+}
 if(emptyEl){emptyEl.style.display='block';emptyEl.innerHTML='<div class="empty-icon">📍</div><h4>等待定位</h4><p>点击“定位”后开始检索 '+(project.area||project.name)+' 周边社区/街区设施</p>';}
 if(statsEl)statsEl.innerHTML='';if(projEl)projEl.innerHTML='';if(conclusion)conclusion.style.display='none';
 }
@@ -3158,7 +3243,7 @@ if(communityMarker||communityScopeMode==='project')updateCommunitySearchScope();
 function setCommunityDimension(dim){
 activeCommunityDimension=dim==='block'?'block':'community';
 activeCommunityCategoryFilter=null;
-var cBtn=document.getElementById('communityDimCommunity'),bBtn=document.getElementById('communityDimBlock'),statsEl=document.getElementById('communityStats'),projEl=document.getElementById('communityProjects'),conclusion=document.getElementById('communityConclusion'),emptyEl=document.getElementById('communityResultEmpty'),infoEl=document.getElementById('communityLocInfo');
+var contentEl=document.getElementById('communityResultContent'),cBtn=document.getElementById('communityDimCommunity'),bBtn=document.getElementById('communityDimBlock'),statsEl=document.getElementById('communityStats'),projEl=document.getElementById('communityProjects'),conclusion=document.getElementById('communityConclusion'),emptyEl=document.getElementById('communityResultEmpty'),infoEl=document.getElementById('communityLocInfo');
 if(cBtn)cBtn.classList.toggle('active',activeCommunityDimension==='community');
 if(bBtn)bBtn.classList.toggle('active',activeCommunityDimension==='block');
 if(statsEl)statsEl.innerHTML='';
@@ -3168,25 +3253,29 @@ for(var mid in communityMarkerMap){if(communityMarkerMap.hasOwnProperty(mid)){tr
 communityMarkerMap={};highlightedItem=null;
 if(infoEl)infoEl.textContent='';
 if(!communitySelectedProjectId){if(emptyEl){emptyEl.style.display='block';emptyEl.innerHTML='<div class="empty-icon">🏘️</div><h4>请选择项目</h4><p>选择项目后，使用项目位置定位并检索'+getCommunityDimensionLabel()+'设施</p>';}return;}
-if(communityMarker){refreshCommunityResults();}else if(emptyEl){emptyEl.style.display='block';emptyEl.innerHTML='<div class="empty-icon">📍</div><h4>等待定位</h4><p>点击“定位”后开始检索'+getCommunityDimensionLabel()+'分类</p>';}
+if(communityMarker||communityScopeMode==='project'){
+ if(contentEl)contentEl.style.display='none';
+ if(emptyEl){emptyEl.style.display='block';emptyEl.textContent='请点击上方按钮统一取数';}
+ refreshCommunityResults(false,true);
+}
 }
 
 async function searchCommunityLocation(){if(!communitySelectedProjectId){showToast('请先在社区/街区维度页面选择项目','error');return;}var query=document.getElementById('communitySearchInput').value.trim();if(communityScopeMode==='project'&&communityProjectBoundary.length>=3){var project=await getProjectById(communitySelectedProjectId),center=communityProjectScopeCenter||resolveCommunityBoundaryCenter(project,communityProjectBoundary);if(center){setCommunityCenter(center[0],center[1],(project&&project.name?project.name:'当前项目')+' · 项目实际范围');return;}}if(!query){alert('请输入项目位置或分析中心点');return;}if(!communityGeocoder)await initCommunityMap();if(!communityGeocoder)return;communityGeocoder.getLocation(query,function(status,result){if(status==='complete'&&result.geocodes.length>0){var geo=result.geocodes[0];setCommunityCenter(geo.location.getLng(),geo.location.getLat(),geo.formattedAddress||query);}else{alert('未找到该位置');}});}
 
-function setCommunityCenter(lng,lat,displayName){
+function setCommunityCenter(lng,lat,displayName,drawOnly=false){
 communityCenter=[lng,lat];if(!communityMap)initCommunityMap();if(!communityMap)return;
 if(communityScopeMode==='circle')communityMap.setZoomAndCenter(15,[lng,lat]);
 if(communityMarker){try{communityMap.remove(communityMarker);}catch(e){}}var markerHtml='<div style="position:relative;width:34px;height:34px;transform:translate(-17px,-17px);"><div style="position:absolute;inset:0;border-radius:50%;background:rgba(37,99,235,.18);animation:marker-pulse 1.8s ease-in-out infinite;"></div><div style="position:absolute;left:8px;top:8px;width:18px;height:18px;border-radius:50%;background:#2563eb;border:3px solid #fff;box-shadow:0 3px 12px rgba(37,99,235,.45);"></div><div style="position:absolute;left:14px;top:14px;width:6px;height:6px;border-radius:50%;background:#fff;"></div></div>';communityMarker=new AMap.Marker({position:[lng,lat],title:displayName,content:markerHtml,offset:new AMap.Pixel(0,0),zIndex:100});communityMap.add(communityMarker);
 var elName=document.getElementById('communityLocName'),elInfo=document.getElementById('communityLocInfo'),elInput=document.getElementById('communitySearchInput');
 if(elName)elName.textContent=displayName.split(',')[0]||displayName;if(elInput&&communityScopeMode==='circle')elInput.value=displayName;
-updateCommunitySearchScope();
+updateCommunitySearchScope(drawOnly);
 }
 
 function updateCommunityRadius(){
 updateCommunitySearchScope();
 }
 
-function updateCommunitySearchScope(){
+function updateCommunitySearchScope(drawOnly=false){
 if(!communityMap||!communityCenter)return;
 if(communityCircle){try{communityMap.remove(communityCircle);}catch(e){}communityCircle=null;}
 if(communityScopePolygon){try{communityMap.remove(communityScopePolygon);}catch(e){}communityScopePolygon=null;}
@@ -3197,55 +3286,156 @@ communityScopePolygon=new AMap.Polygon({path:scope.boundary,strokeColor:'#d39a58
 }else{
 communityCircle=new AMap.Circle({center:communityCenter,radius:scope.radiusKm*1000,strokeColor:'#d39a58',strokeWeight:2,strokeOpacity:.85,strokeStyle:'dashed',fillColor:'#d39a58',fillOpacity:.08});communityMap.add(communityCircle);communityMap.setCenter(communityCenter);
 }
-refreshCommunityResults();
+if(!drawOnly)refreshCommunityResults();
 }
 
-function refreshCommunityResults(){
-var searchScope=getCommunitySearchScope(),radiusKm=searchScope.radiusKm,searchCenter=searchScope.center;
-var categories=getCommunityCategories();
-var cats=Object.keys(categories);
-var token=++communitySearchToken;
-var allResults={},catCount={},catSeen={},fallbackResults={},fallbackSeen={};
-for(var ci0=0;ci0<cats.length;ci0++){allResults[cats[ci0]]=[];fallbackResults[cats[ci0]]=[];catCount[cats[ci0]]=0;catSeen[cats[ci0]]={};fallbackSeen[cats[ci0]]={};}
-var pending=0,activeSearches=0,searchQueue=[],searchFinalized=false,maxConcurrentSearches=5,statsEl=document.getElementById('communityStats'),projEl=document.getElementById('communityProjects'),infoEl=document.getElementById('communityLocInfo');
-if(statsEl)statsEl.innerHTML='<div style="grid-column:1/-1;padding:18px;text-align:center;color:var(--text-muted);">正在按社区/街区设施清单检索...</div>';
-if(projEl)projEl.innerHTML='<div style="padding:24px;text-align:center;color:var(--text-muted);">正在识别并合并同一设施空间，请稍候</div>';
-function finalizeCommunitySearch(){if(searchFinalized||pending>0||token!==communitySearchToken)return;searchFinalized=true;for(var fi=0;fi<cats.length;fi++){var fk=cats[fi],strictItems=allResults[fk],supplement=fallbackResults[fk];if(!supplement.length)continue;supplement.sort(function(a,b){return a.distance-b.distance;});var supplementLimit=strictItems.length===0?12:Math.min(6,Math.max(2,18-strictItems.length));allResults[fk]=strictItems.concat(supplement.slice(0,supplementLimit));}var compacted=compactCommunitySpaces(allResults);aggregateAndRender(compacted.results,compacted.counts,compacted.rawTotal);}
-function addPoi(catKey,poi,queryLabel){
-if(!poi||!poi.location)return;
-var lng=lngNumber(poi.location),lat=latNumber(poi.location);if(!Number.isFinite(lng)||!Number.isFinite(lat))return;
-if(searchScope.mode==='project'&&!isPointInsideCommunityBoundary(lng,lat,searchScope.boundary))return;
-var scopeRelation='inside';
-var rawId=poi.id||((poi.name||'')+'_'+Number(lng).toFixed(6)+'_'+Number(lat).toFixed(6));
-var id=String(rawId).replace(/[^\w-]/g,'_');
-var distKm=haversineKm(searchCenter[1],searchCenter[0],lat,lng);
-var pileCount=catKey==='cat6'?parseChargingPileCount(poi,queryLabel):0;
-var item={id:id,cat:catKey,name:poi.name,lng:lng,lat:lat,status:'existing',desc:(queryLabel?queryLabel+' · ':'')+(poi.address||poi.type||''),area:poi.type||'',distance:distKm,serviceLabel:queryLabel||'设施',address:poi.address||'',rawType:poi.type||'',pileCount:pileCount,scopeRelation:scopeRelation};
-if(!isPoiAllowed(catKey,poi,queryLabel)){if(!isPoiHardExcluded(catKey,poi,queryLabel)&&!fallbackSeen[catKey][rawId]){fallbackSeen[catKey][rawId]=true;item.desc=(queryLabel?queryLabel+' · 补充识别 · ':'补充识别 · ')+(poi.address||poi.type||'');fallbackResults[catKey].push(item);}return;}
-if(catSeen[catKey][rawId])return;
-catSeen[catKey][rawId]=true;
-allResults[catKey].push(item);
-catCount[catKey]++;
+function communityProjectScope(project){
+  const boundary=normalizeCommunityBoundary(project.scopeBoundary);
+  if(boundary.length<3){
+    const a=project.communityAnalysis;
+    if(a?.scopeMode!=='circle'||!Array.isArray(a.center)||!a.center.every(Number.isFinite)||a.center.length!==2||!(a.radiusKm>0))return null;
+    return {mode:'circle',label:a.scopeLabel,center:a.center,radiusKm:+a.radiusKm,boundary:[]};
+  }
+  const center=resolveCommunityBoundaryCenter(project,boundary);
+  return {mode:'project',label:'项目实际范围',boundary,center,radiusKm:Math.max(.5,...boundary.map(p=>haversineKm(center[1],center[0],p[1],p[0])))};
 }
-function queueCommunitySearch(catKey,rule,pageIndex,attempt){pending++;searchQueue.push({catKey:catKey,rule:rule,pageIndex:pageIndex,attempt:attempt||0});pumpCommunitySearchQueue();}
-function finishCommunitySearchTask(){pending--;activeSearches--;pumpCommunitySearchQueue();finalizeCommunitySearch();}
-function runCommunitySearchTask(task){var rule=task.rule,options={pageSize:communityPageSize,pageIndex:task.pageIndex,autoFitView:false,citylimit:false};if(rule.poiTypes)options.type=rule.poiTypes;var searchKey=task.catKey+'_'+rule.label+'_'+rule.keyword+'_'+task.pageIndex+'_'+task.attempt;communitySearchInstances[searchKey]=new AMap.PlaceSearch(options);communitySearchInstances[searchKey].searchNearBy(rule.keyword,searchCenter,radiusKm*1000,function(status,result){if(token!==communitySearchToken){finishCommunitySearchTask();return;}var pois=(status==='complete'&&result.poiList&&result.poiList.pois)?result.poiList.pois:[];for(var pi=0;pi<pois.length;pi++)addPoi(task.catKey,pois[pi],rule.label);var total=(status==='complete'&&result.poiList&&result.poiList.count)?parseInt(result.poiList.count,10):0,hasNext=pois.length===communityPageSize&&task.pageIndex<communityMaxPages&&task.pageIndex*communityPageSize<total;if(hasNext)queueCommunitySearch(task.catKey,rule,task.pageIndex+1,0);else if(status!=='complete'&&task.attempt<1)queueCommunitySearch(task.catKey,rule,task.pageIndex,task.attempt+1);finishCommunitySearchTask();});}
-function pumpCommunitySearchQueue(){while(activeSearches<maxConcurrentSearches&&searchQueue.length){var task=searchQueue.shift();activeSearches++;runCommunitySearchTask(task);}}
-for(var ci=0;ci<cats.length;ci++){
-var ck=cats[ci];
-for(var qi=0;qi<categories[ck].queries.length;qi++){
-var rule=categories[ck].queries[qi],keywords=String(rule.keyword).split('|');
-for(var ki=0;ki<keywords.length;ki++){
-var singleRule={label:rule.label,keyword:keywords[ki],poiTypes:''};
-queueCommunitySearch(ck,singleRule,1,0);
+function fetchCommunityPage(term,pageIndex,pageSize,scope){
+  return new Promise(resolve=>{
+    const timeout=setTimeout(()=>resolve(null),15000);
+    const request=new AMap.PlaceSearch({pageSize,pageIndex,autoFitView:false,citylimit:false});
+    request.searchNearBy(term.keyword,scope.center,scope.radiusKm*1000+term.buffer,(status,res)=>{
+      clearTimeout(timeout);
+      if(status==='no_data')return resolve({pois:[],total:0});
+      const list=res?.poiList;
+      resolve(status==='complete'&&Array.isArray(list?.pois)?{pois:list.pois,total:Number(list.count)||list.pois.length}:null);
+    });
+  });
 }
+function buildCommunityAnalysis(dim,scope,timestamp,compact,spatial){
+  const categories=communityCategorySets[dim],counts=compact.counts;
+  const cats=Object.keys(categories).sort((a,b)=>counts[a]-counts[b]);
+  const spaceTotal=Object.values(counts).reduce((a,b)=>a+b,0);
+  const dimensionLabel=dim==='block'?'街区维度':'社区维度';
+  const conclusion=scope.label+'内，'+dimensionLabel+'共识别 '+spaceTotal+' 个设施空间。'+
+    (spaceTotal?categories[cats.at(-1)].shortName+'数量较多，'+categories[cats[0]].shortName+'数量较少。':'');
+  const analysis={timestamp,dimension:dim,dimensionLabel,center:scope.center,scopeMode:scope.mode,scopeLabel:scope.label,
+    boundaryPointCount:scope.boundary.length,radiusKm:scope.mode==='circle'?scope.radiusKm:null,counts,spaceTotal,rawTotal:compact.rawTotal,
+    extraMetrics:{chargePileTotal:sumChargingPiles(compact.results.cat6||[])},healthSpatial:spatial,conclusion,
+    advice:'结合服务半径、步行可达性和实际开放情况核实配套。'};
+  analysis.gapAnalysis=buildCommunityGapFallback(analysis,categories);
+  analysis.facilities=Object.fromEntries(Object.entries(compact.results).map(([k,items])=>[k,items.slice(0,60).map(p=>p.name)]));
+  return analysis;
 }
+async function syncCommunityMaps(project,scope,force=false,onProgress,preferred='block'){
+  if(!scope)throw Error('请先在社区／街区选择分析范围');
+  return CommunityBatch.run(project,scope,force,onProgress,async(dims,progress)=>{
+    if(typeof AMap==='undefined')throw Error('地图未加载，已保留项目原有数据');
+    await ensureAMapPlugins(['AMap.PlaceSearch']);
+    const sets=communityCategorySets,parts={};
+    for(const dim of dims){
+      const items=Object.fromEntries(Object.keys(sets[dim]).map(k=>[k,[]]));
+      parts[dim]={items,points:[],seen:new Set()};
+    }
+    const state=await CommunityBatch.collect({sets,dims,progress,
+      request:(term,page,size)=>fetchCommunityPage(term,page,size,scope),
+      accept:({dim,cat,label,buffer},poi)=>{
+        if(!poi?.location||!poi.name||isPoiHardExcluded(cat,poi,label))return;
+        const lng=lngNumber(poi.location),lat=latNumber(poi.location);
+        if(!Number.isFinite(lng)||!Number.isFinite(lat))return;
+        const distance=haversineKm(scope.center[1],scope.center[0],lat,lng);
+        if(distance>scope.radiusKm+buffer/1000)return;
+        const outside=scope.mode==='project'?!isPointInsideCommunityBoundary(lng,lat,scope.boundary):distance>scope.radiusKm;
+        const part=parts[dim],id=poi.id||[poi.name,lng,lat].join('_');
+        part.points.push({id,name:poi.name,lng,lat,outside,label});
+        if(outside||part.seen.has(cat+'_'+id))return;
+        part.seen.add(cat+'_'+id);
+        part.items[cat].push({name:poi.name,lng,lat,distance,serviceLabel:label,address:String(poi.address||''),
+          pileCount:cat==='cat6'?parseChargingPileCount(poi,label):0});
+      }});
+    const latest=await freshCommunityProject(project.id);
+    if(!latest||HealthCore.fingerprint(project.scopeBoundary||[])!==HealthCore.fingerprint(latest.scopeBoundary||[]))throw Error('范围已变化，请按新范围重新取数');
+    if(HealthCore.fingerprint(latest.communityAnalyses||{})!==HealthCore.fingerprint(project.communityAnalyses||{}))throw Error('空间分析已更新，请刷新读取');
+    const timestamp=new Date().toISOString(),updated=[],maps={...latest.communityAnalyses},points={...latest.communityMapPoints};
+    if(latest.communityAnalysis)maps[latest.communityAnalysis.dimension||'community']=latest.communityAnalysis;
+    for(const dim of dims){
+      const part=parts[dim],s=state[dim];
+      if(!s.ok)continue;
+      const spatial=HealthSpatial.snapshot(part.points,s.labels,new Set([...s.failed,...s.capped]),scope.boundary);
+      spatial.failed=[...s.failed];spatial.capped=[...s.capped];
+      const compact=compactCommunitySpaces(part.items,sets[dim]);
+      maps[dim]=buildCommunityAnalysis(dim,scope,timestamp,compact,spatial);
+      points[dim]=CommunityBatch.pack(compact.results,timestamp);
+      updated.push(dim);
+    }
+    if(!updated.length)throw Error('地图服务暂不可用，原有结果已保留');
+    const active=updated.includes(preferred)?preferred:updated[0];
+    const savedProject={...latest,communityMapPoints:points,communityAnalyses:maps,communityAnalysis:maps[active],communityStatus:'done',updatedAt:timestamp};
+    await saveProject(savedProject);
+    return {project:savedProject,updated,reused:false,partial:updated.length<dims.length};
+  });
 }
-if(infoEl)infoEl.textContent='搜索范围 '+searchScope.label+' · 正在按空间合并细碎 POI';
+function showStoredCommunity(project,scope){
+  const dim=activeCommunityDimension;
+  const analysis=CommunityBatch.saved(project,scope)[dim];
+  if(!analysis)return false;
+  const unpacked=CommunityBatch.unpack(project,analysis,communityCategorySets,
+    (lng,lat)=>haversineKm(scope.center[1],scope.center[0],lat,lng));
+  aggregateAndRender(unpacked.results,analysis.counts,analysis.rawTotal,analysis,unpacked.legacy);
+  return true;
+}
+async function refreshCommunityResults(force=false,showOnly=false){
+  const project=communityStoredProject;
+  if(!project||String(project.id)!==String(communitySelectedProjectId))return;
+  const scope=getCommunitySearchScope(),hint=document.getElementById('communityProjectHint');
+  const switcher=document.getElementById('communityBatchButton');
+  if(switcher)switcher.textContent=Object.keys(CommunityBatch.saved(project,scope)).length===2?'重新检索全部':'一次补齐社区和街区';
+  const current=()=>project.id===communityStoredProject?.id&&CommunityBatch.scopeId(scope)===CommunityBatch.scopeId(getCommunitySearchScope());
+  const underway=CommunityBatch.pending(project,scope);
+  if(showOnly&&underway){
+    if(hint)hint.textContent='正在统一检索，完成后自动显示结果。';
+    const token=communitySearchToken;
+    const result=await underway.catch(()=>null);
+    if(!result||!current()||token!==communitySearchToken||communityStoredProject===result.project)return;
+    communityStoredProject=result.project;
+    showStoredCommunity(result.project,scope);
+    if(hint)hint.textContent='社区和街区已同步。';
+    if(switcher)switcher.textContent='重新检索全部';
+    return;
+  }
+  if(!force&&showStoredCommunity(project,scope)){
+    if(hint&&!switcher?.disabled)hint.textContent='已读取保存的空间数据，切换维度无需检索。';
+    if(showOnly||Object.keys(CommunityBatch.saved(project,scope)).length===2)return;
+  }
+  if(showOnly){
+    if(hint&&!document.getElementById('communityBatchButton')?.disabled)hint.textContent='本范围暂无该维度数据，可一次检索两个维度。';
+    return;
+  }
+  const token=++communitySearchToken,button=document.getElementById('communityBatchButton');
+  const live=()=>token===communitySearchToken&&current();
+  if(button)button.disabled=true;
+  if(!CommunityBatch.saved(project,scope)[activeCommunityDimension]){
+    document.getElementById('communityResultContent').style.display='none';
+    const empty=document.getElementById('communityResultEmpty');
+    empty.style.display='block';empty.textContent='正在统一检索社区和街区…';
+  }
+  try{
+    const result=await syncCommunityMaps(project,scope,force,msg=>{if(live()&&hint)hint.textContent=msg},activeCommunityDimension);
+    if(!live())return;
+    communityStoredProject=result.project;
+    showStoredCommunity(result.project,scope);
+    if(hint)hint.textContent=result.partial?'部分维度未完成，已保存其余结果。':'社区与街区共用本次结果，指标库已同步。';
+    if(button)button.textContent=result.partial?'补齐缺少的维度':'重新检索全部';
+    const dim=activeCommunityDimension;
+    if(result.updated.includes(dim)&&currentRoute?.projectId&&String(currentRoute.projectId)===String(project.id)&&location.hash.endsWith('/community')){
+      summarizeCommunityMap(result.project,scope,dim,token);
+    }
+  }catch(e){
+    if(live()){if(hint)hint.textContent=e.message;showToast(e.message,'error')}
+  }finally{if(button&&token===communitySearchToken)button.disabled=false}
 }
 
-function compactCommunitySpaces(allResults){
-var categories=getCommunityCategories(),cats=Object.keys(categories),results={},counts={},rawTotal=0;
+function compactCommunitySpaces(allResults,categories){
+var cats=Object.keys(categories),results={},counts={},rawTotal=0;
 for(var ci0=0;ci0<cats.length;ci0++){results[cats[ci0]]=[];counts[cats[ci0]]=0;}
 for(var ci=0;ci<cats.length;ci++){
 var ck=cats[ci],items=(allResults[ck]||[]).slice().sort(function(a,b){return a.distance-b.distance;}),groups=[];
@@ -3277,11 +3467,6 @@ counts[ck]=results[ck].length;
 return{results:results,counts:counts,rawTotal:rawTotal};
 }
 
-function isPoiAllowed(catKey,poi,queryLabel){
-var cfg=getCommunityCategories()[catKey];if(!cfg)return false;
-return !isPoiHardExcluded(catKey,poi,queryLabel);
-}
-
 function isPoiHardExcluded(catKey,poi,queryLabel){
 var text=[poi.name,poi.address,poi.type].join(' ');
 return /汽车销售|汽车维修|洗车店|驾校|宠物医院|宠物店|整形医院|口腔医院|眼科医院|婚纱摄影|售楼处|手机维修|电脑维修/.test(text);
@@ -3305,7 +3490,7 @@ if(group.address){var clean=group.address.replace(/(附近|周边)$/,'');if(clea
 return members[0]?members[0].name:'设施空间';
 }
 
-function aggregateAndRender(allResults,catCount,rawTotal){
+function aggregateAndRender(allResults,catCount,rawTotal,analysis,legacy){
 activeCommunityCategoryFilter=null;
 var within=[];
 var categories=getCommunityCategories();
@@ -3315,13 +3500,14 @@ within.sort(function(a,b){return a.distance-b.distance;});
 var emptyEl=document.getElementById('communityResultEmpty'),contentEl=document.getElementById('communityResultContent'),infoEl=document.getElementById('communityLocInfo');
 if(emptyEl)emptyEl.style.display='none';if(contentEl)contentEl.style.display='block';
 var renderedScope=getCommunitySearchScope();
-if(infoEl)infoEl.textContent='搜索范围 '+renderedScope.label+' · 共 '+within.length+' 个设施空间（由 '+(rawTotal||within.length)+' 个高德POI合并）';
-var statsHTML='',statsEl=document.getElementById('communityStats'),chargePileTotal=sumChargingPiles(allResults.cat6||[]);
+if(infoEl)infoEl.textContent=renderedScope.label+' · '+analysis.spaceTotal+' 个设施空间 · '+new Date(analysis.timestamp).toLocaleString()+(legacy?' · 历史数据仅保留部分坐标':'');
+var statsHTML='',statsEl=document.getElementById('communityStats'),chargePileTotal=analysis.extraMetrics?.chargePileTotal||0;
 for(var ci=0;ci<cats.length;ci++){var catKey=cats[ci],cfg=categories[catKey],extra=catKey==='cat6'&&chargePileTotal?'<div class="cs-lbl" style="margin-top:4px;color:var(--spice-500);font-weight:700;">约 '+chargePileTotal+' 桩</div>':((catCount[catKey]||0)===0?'<div class="cs-lbl" style="margin-top:4px;color:var(--text-muted);">高德未识别</div>':'');statsHTML+='<div class="community-stat-card" data-cat="'+catKey+'" onclick="scrollToCommunityCategory(\''+catKey+'\')" title="查看'+cfg.name+'" style="border-top:3px solid '+cfg.color+';"><div class="cs-val">'+catCount[catKey]+'</div><div class="cs-lbl">'+cfg.icon+' '+cfg.shortName+'</div>'+extra+'</div>';}
 if(statsEl)statsEl.innerHTML=statsHTML;
 var listHTML='';
 for(var ci2=0;ci2<cats.length;ci2++){
 var ck=cats[ci2],items=allResults[ck];
+if(items.length===0&&legacy&&catCount[ck]){listHTML+='<div class="community-empty-note">'+escapeHtml(categories[ck].name)+' · 已保存 '+catCount[ck]+' 处，未保留完整坐标</div>';continue;}
 if(items.length===0){
 var cfgEmpty=categories[ck];
 listHTML+='<div class="community-cat-group collapsed" id="catgroup-'+ck+'"><div class="community-cat-header" onclick="toggleCatGroup(\'catgroup-'+ck+'\')"><span class="cat-color-dot" style="background:'+cfgEmpty.color+';"></span>'+cfgEmpty.icon+' '+cfgEmpty.name+' <span style="font-weight:400;color:var(--text-muted);">(0)</span><span class="community-cat-toggle">▼</span></div><div class="community-cat-body"><div class="community-empty-note">已完成搜索，当前范围内暂无可确认匹配设施。可切换项目实际范围或圆形范围后重新检索。</div></div></div>';
@@ -3332,7 +3518,7 @@ var cfg2=categories[ck];
 listHTML+='<div class="community-cat-group collapsed" id="catgroup-'+ck+'"><div class="community-cat-header" onclick="toggleCatGroup(\'catgroup-'+ck+'\')"><span class="cat-color-dot" style="background:'+cfg2.color+';"></span>'+cfg2.icon+' '+cfg2.name+' <span style="font-weight:400;color:var(--text-muted);">('+items.length+')</span><span class="community-cat-toggle">▼</span></div><div class="community-cat-body">';
 for(var ii=0;ii<items.length;ii++){
 var ip=items[ii];
-listHTML+='<div class="community-project-item" id="listitem-'+ip.id+'" onclick="highlightMapPoint(\''+ip.id+'\')"><div class="cpi-icon" style="background:'+cfg2.color+'12;color:'+cfg2.color+';">'+cfg2.icon+'</div><div class="cpi-info"><h5>'+ip.name+'</h5><p>'+ip.desc+'</p></div><span class="cpi-dist">'+ip.distance.toFixed(1)+' km</span><span class="cpi-status existing">已有</span></div>';
+listHTML+='<div class="community-project-item" id="listitem-'+ip.id+'" onclick="highlightMapPoint(\''+ip.id+'\')"><div class="cpi-icon" style="background:'+cfg2.color+'12;color:'+cfg2.color+';">'+cfg2.icon+'</div><div class="cpi-info"><h5>'+escapeHtml(ip.name)+'</h5><p>'+escapeHtml(ip.desc)+'</p></div><span class="cpi-dist">'+ip.distance.toFixed(1)+' km</span><span class="cpi-status existing">已有</span></div>';
 }
 listHTML+='</div></div>';
 }
@@ -3349,7 +3535,11 @@ m.on('click',function(){new AMap.InfoWindow({content:buildCommunityInfoContent(_
 try{communityMap.add(m);communityMarkerMap[_wp.id]=m;}catch(e){}
 })(wp,wcfg);
 }
- renderCommunityConclusion(allResults,catCount,rawTotal,within.length,{chargePileTotal:chargePileTotal});
+ const el=document.getElementById('communityConclusion');
+ if(el){
+   el.style.display='block';
+   renderCommunityConclusionPanel(el,analysis.conclusion,analysis.advice,analysis.gapAnalysis,analysis.aiSummary,analysis.aiSummary?'success':'idle');
+ }
  }
 
  function communityGapSignature(analysis){
@@ -3402,46 +3592,24 @@ try{communityMap.add(m);communityMarkerMap[_wp.id]=m;}catch(e){}
  return{projectName:project&&project.name?project.name:'未命名项目',projectLocation:projectLocation||'项目所在地未填写',projectDescription:project&&project.description?project.description:'',dimensionLabel:analysis.dimensionLabel,scopeLabel:analysis.scopeLabel,spaceTotal:analysis.spaceTotal,rawTotal:analysis.rawTotal,categories:categoryRows,conclusion:analysis.conclusion,advice:analysis.advice,model:getTextModel(),textSettings:getTextSettings()};
  }
 
- async function renderCommunityConclusion(allResults,catCount,rawTotal,spaceTotal,extraMetrics){
-var el=document.getElementById('communityConclusion');if(!el)return;
-var renderToken=communitySearchToken;
-var categories=getCommunityCategories(),cats=Object.keys(categories);
-var values=cats.map(function(k){return{key:k,label:categories[k].shortName,count:catCount[k]||0};});
-values.sort(function(a,b){return a.count-b.count;});
-var weak=values[0],strong=values[values.length-1];
-var conclusionScope=getCommunitySearchScope();
- var conclusion=conclusionScope.label+'内，'+getCommunityDimensionLabel()+'共识别 '+spaceTotal+' 个设施空间。'+strong.label+'供给相对充足，'+weak.label+'相对薄弱。';
- var advice='建议优先核实 '+weak.label+' 的服务半径、步行可达性与实际开放状态，并结合项目更新内容补齐短板。';
- var analysis={timestamp:new Date().toISOString(),dimension:activeCommunityDimension,dimensionLabel:getCommunityDimensionLabel(),center:communityCenter,scopeMode:conclusionScope.mode,scopeLabel:conclusionScope.label,boundaryPointCount:conclusionScope.boundary.length,radiusKm:conclusionScope.mode==='circle'?(parseInt(document.getElementById('communityRadius').value,10)||1):null,counts:catCount,spaceTotal:spaceTotal,rawTotal:rawTotal,extraMetrics:extraMetrics||{},conclusion:conclusion,advice:advice};
- var fallback=buildCommunityGapFallback(analysis,categories),gapAnalysis=fallback;
- el.style.display='block';
- renderCommunityConclusionPanel(el,conclusion,advice,gapAnalysis,null,'idle');
- var id=communitySelectedProjectId;if(!id)return;
+ async function summarizeCommunityMap(project,scope,dim,token){
+ const el=document.getElementById('communityConclusion'),analysis=project.communityAnalyses[dim];
+ const live=()=>communitySearchToken===token&&activeCommunityDimension===dim&&String(communitySelectedProjectId)===String(project.id);
+ const render=(state,msg)=>{if(live()&&el)renderCommunityConclusionPanel(el,analysis.conclusion,analysis.advice,analysis.gapAnalysis,analysis.aiSummary,state,msg)};
  try{
- var project=await getProjectById(id);if(!project)return;
- analysis.gapAnalysis=gapAnalysis;
- project.communityAnalysis=analysis;
- project.communityStatus='done';project.updatedAt=new Date().toISOString();
- await saveProject(project);
- if(renderToken!==communitySearchToken)return;
- renderCommunityConclusionPanel(el,conclusion,advice,gapAnalysis,null,'loading');
- setActiveProjectId(project.id);
- try{
- var result=await storageApi('/api/community/summary',{method:'POST',body:JSON.stringify(buildCommunitySummaryPayload(project,analysis,categories,allResults))});
- if(renderToken!==communitySearchToken)return;
- analysis.aiSummary={content:String(result.content||''),model:String(result.model||''),provider:'volcengine-ark',requestId:String(result.requestId||''),generatedAt:new Date().toISOString()};
- project.communityAnalysis=analysis;project.updatedAt=new Date().toISOString();
- await saveProject(project);
- renderCommunityConclusionPanel(el,conclusion,advice,gapAnalysis,analysis.aiSummary,'success');
- showToast('社区/街区分析与 AI 总结已保存','success');
- }catch(summaryError){
- if(renderToken!==communitySearchToken)return;
- console.warn('AI 社区总结暂不可用',summaryError);
- var summaryMessage=/ARK_API_KEY/.test(String(summaryError&&summaryError.message||''))?'服务端尚未配置 AI 总结密钥；本次高德识别结果和基础分析已经保存。':'AI 总结暂不可用；本次高德识别结果和基础分析已经保存。';
- renderCommunityConclusionPanel(el,conclusion,advice,gapAnalysis,null,'error',summaryMessage);
- showToast('社区/街区基础分析已保存','success');
- }
-}catch(e){console.error(e);showToast('社区/街区维度结论保存失败: '+e.message,'error');}
+   render('loading');
+   const items=CommunityBatch.unpack(project,analysis,communityCategorySets,()=>0).results;
+   const payload=buildCommunitySummaryPayload(project,analysis,communityCategorySets[dim],items);
+   const result=await storageApi('/api/community/summary',{method:'POST',body:JSON.stringify(payload)});
+   const latest=await freshCommunityProject(project.id);
+   if(latest.communityAnalyses?.[dim]?.timestamp!==analysis.timestamp)return;
+   const summary={content:String(result.content||''),model:String(result.model||''),provider:'volcengine-ark',requestId:String(result.requestId||''),generatedAt:new Date().toISOString()};
+   latest.communityAnalyses[dim].aiSummary=summary;
+   if(latest.communityAnalysis?.dimension===dim)latest.communityAnalysis.aiSummary=summary;
+   await saveProject(latest);
+   analysis.aiSummary=summary;
+   render('success');
+ }catch(e){render('error','AI 总结暂不可用，地图数据已经保存。')}
 }
 function toggleCatGroup(groupId){var el=document.getElementById(groupId);if(!el)return;var willOpen=el.classList.contains('collapsed');var groups=document.querySelectorAll('.community-cat-group');for(var i=0;i<groups.length;i++)groups[i].classList.add('collapsed');if(willOpen)el.classList.remove('collapsed');}
 function communityMarkerDotHtml(color,state){
@@ -3467,7 +3635,7 @@ function buildCommunityInfoContent(item,cfg){return'<div class="community-info-w
 function highlightMapPoint(projectId){var marker=communityMarkerMap[projectId];if(!marker)return;if(highlightedItem)highlightedItem.classList.remove('highlight');var listItem=document.getElementById('listitem-'+projectId);if(listItem){listItem.classList.add('highlight');highlightedItem=listItem;listItem.scrollIntoView({behavior:'smooth',block:'nearest'});}var pos=marker.getPosition(),data=marker.getExtData&&marker.getExtData(),item=data&&data.item?data.item:{name:marker.getTitle()};var cfg=data&&data.cat?getCommunityCategories()[data.cat]:null;new AMap.InfoWindow({content:buildCommunityInfoContent(item,cfg),offset:new AMap.Pixel(0,-20)}).open(communityMap,pos);communityMap.setCenter(pos);}
 function haversineKm(lat1,lng1,lat2,lng2){var R=6371,dLat=(lat2-lat1)*Math.PI/180,dLng=(lng2-lng1)*Math.PI/180,a=Math.sin(dLat/2)*Math.sin(dLat/2)+Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLng/2)*Math.sin(dLng/2);return R*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));}
 
-document.addEventListener('DOMContentLoaded',function(){var pills=document.querySelectorAll('.csb-pill');for(var i=0;i<pills.length;i++){pills[i].addEventListener('click',function(){var km=this.getAttribute('data-km');if(!km)return;var sel=document.getElementById('communityRadius');if(sel)sel.value=km;for(var j=0;j<pills.length;j++)pills[j].classList.remove('active');this.classList.add('active');updateCommunityRadius();});}});
+document.addEventListener('DOMContentLoaded',function(){var pills=document.querySelectorAll('#communityRadiusPills [data-km]');for(var i=0;i<pills.length;i++){pills[i].addEventListener('click',function(){var km=this.getAttribute('data-km');if(!km)return;var sel=document.getElementById('communityRadius');if(sel)sel.value=km;for(var j=0;j<pills.length;j++)pills[j].classList.remove('active');this.classList.add('active');updateCommunityRadius();});}});
 
 if(!window.location.hash)history.replaceState(null,'','#home');showPage();
 </script>

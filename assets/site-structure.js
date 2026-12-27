@@ -41,6 +41,7 @@
         primary: 'projects',
         projectId: parts[1],
         projectView: view,
+        indicator: (view === 'community' || view === 'indicators') && /^[MBC]\d{2}$/.test(parts[3] || '') ? parts[3] : '',
         isProject: true
       };
     }

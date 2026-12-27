@@ -1044,17 +1044,18 @@ async function handleReportSnapshotApi(req, res, url, pathname) {
       return item ? writeJson(res, 200, { item, storage: 'cloudbase' }) : writeJson(res, 404, { message: '报告版本不存在' });
     }
     if (req.method === 'POST' && pathname === '/reports/generate') {
-      const body = await readJson(req, 256 * 1024);
+      const body = await readJson(req, 3 * 1024 * 1024);
       const projectId = safeId(body.projectId);
       if (!projectId) return writeJson(res, 400, { message: '项目编号无效' });
       const project = await getDocument(projectCollection, projectId);
       if (!project) return writeJson(res, 404, { message: '项目不存在' });
       const issues = filterOfficialIssues(await listCollection(officialIssueCollection), new URLSearchParams({ projectId }));
-      if (!issues.length) return writeJson(res, 400, { message: '项目尚无人工确认的正式问题' });
+      if (body.healthReport && body.projectUpdatedAt !== project.updatedAt) return writeJson(res, 409, { message: '项目已更新，请刷新后重新生成' });
+      if (!issues.length && !body.healthReport) return writeJson(res, 400, { message: '项目尚无人工确认的正式问题' });
       const photos = filterPhotoRecords(await listCollection(photoRecordCollection), new URLSearchParams({ projectId }));
       const analyses = (await listCollection(analysisCollection)).filter((item) => String(item.projectId) === projectId);
       const existing = (await listCollection(reportSnapshotCollection)).filter((item) => String(item.projectId) === projectId);
-      const report = buildReportSnapshot({ project, issues, photos, analyses, existing, generatedBy: body.generatedBy });
+      const report = buildReportSnapshot({ project, issues, photos, analyses, existing, generatedBy: body.generatedBy, healthReport: body.healthReport });
       await putDocument(reportSnapshotCollection, report.id, report);
       return writeJson(res, 201, { item: report, storage: 'cloudbase' });
     }

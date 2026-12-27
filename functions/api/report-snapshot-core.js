@@ -12,7 +12,17 @@ export function nextReportVersion(existing) {
   return (Array.isArray(existing) ? existing : []).reduce((max, item) => Math.max(max, number(item.version)), 0) + 1;
 }
 
-export function buildReportSnapshot({ project, issues, photos, analyses, existing, generatedBy }) {
+export function buildReportSnapshot({ project, issues, photos, analyses, existing, generatedBy, healthReport }) {
+  if (healthReport) {
+    const { chapters, results, warnings, state } = healthReport;
+    if (!Array.isArray(chapters) || chapters.length !== 11 || !chapters.every(c => c.title && Array.isArray(c.items))
+        || !Array.isArray(results) || new Set(results.map(t => t.code)).size !== 57 || results.length !== 57
+        || !Array.isArray(warnings) || !['初稿','定稿'].includes(state)) throw new Error('报告章节或指标不完整');
+    if (state === '定稿' && (warnings.length || chapters.some(c => !c.approved)
+        || results.some(t => !['已核定','不适用'].includes(t.state) || !project.healthBook?.results?.[t.code]?.approved))) {
+      throw new Error('请先核定指标并校核章节');
+    }
+  }
   const version = nextReportVersion(existing);
   const projectId = String(project.id);
   const communities = activeCommunities(project);
@@ -33,7 +43,7 @@ export function buildReportSnapshot({ project, issues, photos, analyses, existin
     id,
     projectId,
     version,
-    title: `${project.name || '未命名项目'}体检报告`,
+    title: healthReport?.title || `${project.name || '未命名项目'}体检报告`,
     reportType: 'comprehensive',
     generatedBy: String(generatedBy || '').trim().slice(0, 120),
     generatedAt: now,
@@ -48,6 +58,7 @@ export function buildReportSnapshot({ project, issues, photos, analyses, existin
       issueIds: issues.map((item) => String(item.id))
     },
     snapshot: {
+      ...(healthReport ? { healthReport } : {}),
       project: {
         id: projectId,
         name: project.name || '',

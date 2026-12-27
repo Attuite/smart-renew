@@ -262,6 +262,14 @@ export function buildNativeProjectIndex(project, analysisRecords = []) {
       });
     });
   });
+  for (const [code, item] of Object.entries(project.healthBook?.results || {})) {
+    add({
+      dataType: 'indicatorResult', sourceId: 'health-' + code, code,
+      title: item.name || code, source: 'health-book', tags: ['指标核算', item.mode],
+      references: [{ targetId: makeProjectDataId(projectId, 'project', ':' + projectId), relation: '所属项目' }],
+      payload: item
+    });
+  }
   if (project.communityAnalysis) {
     add({
       dataType: 'indicatorResult',
