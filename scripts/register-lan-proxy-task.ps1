@@ -1,4 +1,5 @@
-$ErrorActionPreference = 'Stop'
+param([int]$FallbackPollSeconds = 15)
+
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $startScript = Join-Path $PSScriptRoot 'start-lan-proxy.ps1'
@@ -6,7 +7,7 @@ $userId = "$env:USERDOMAIN\$env:USERNAME"
 
 $action = New-ScheduledTaskAction `
   -Execute 'powershell.exe' `
-  -Argument ("-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$startScript`" -Lan -UseCloudBaseApi")
+  -Argument ("-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$startScript`" -Lan -UseCloudBaseApi -FallbackPollSeconds $FallbackPollSeconds")
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $userId
 $principal = New-ScheduledTaskPrincipal `
   -UserId $userId `
@@ -27,6 +28,7 @@ Register-ScheduledTask `
   -Principal $principal `
   -Settings $settings `
   -Description 'Smart Renew group vision LAN proxy' `
+  -ErrorAction Stop `
   -Force | Out-Null
 
 $task = Get-ScheduledTask -TaskName 'SmartRenewLanProxy'

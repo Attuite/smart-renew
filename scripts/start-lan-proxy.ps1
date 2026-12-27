@@ -2,6 +2,7 @@ param(
   [int]$Port = 4173,
   [string]$SecretScriptPath = 'D:\WeChat Files\xwechat_files\wxid_nx491mkybq3l22_6563\msg\file\2026-08\image_test.py',
   [string]$RelaySecretPath = '',
+  [int]$FallbackPollSeconds = 15,
   [switch]$UseCloudBaseApi,
   [switch]$Lan
 )
@@ -69,6 +70,11 @@ $env:GROUP_RELAY_SECRET = ([IO.File]::ReadAllText($RelaySecretPath, [Text.Encodi
 if (-not $env:GROUP_RELAY_SECRET) {
   throw 'The group relay secret is empty.'
 }
+if ($FallbackPollSeconds -gt 0) {
+  $env:GROUP_RELAY_FALLBACK_POLL_MS = [string]([Math]::Max(5, [Math]::Min(60, $FallbackPollSeconds)) * 1000)
+} else {
+  Remove-Item Env:\GROUP_RELAY_FALLBACK_POLL_MS -ErrorAction SilentlyContinue
+}
 if ($UseCloudBaseApi) {
   $env:SMART_RENEW_USE_CLOUDBASE_API = 'true'
   $env:CLOUDBASE_API_ORIGIN = 'https://smart-renew-d2gamusvr1b96ce95.service.tcloudbase.com'
@@ -102,5 +108,5 @@ try {
   }
 } finally {
   Pop-Location
-  Remove-Item Env:\GROUP_VISION_API_KEY,Env:\GROUP_VISION_BASE_URL,Env:\GROUP_VISION_MODEL,Env:\GROUP_RELAY_SECRET,Env:\SMART_RENEW_TRUSTED_LAN_PREFIX,Env:\NODE_USE_ENV_PROXY -ErrorAction SilentlyContinue
+  Remove-Item Env:\GROUP_VISION_API_KEY,Env:\GROUP_VISION_BASE_URL,Env:\GROUP_VISION_MODEL,Env:\GROUP_RELAY_SECRET,Env:\GROUP_RELAY_FALLBACK_POLL_MS,Env:\SMART_RENEW_TRUSTED_LAN_PREFIX,Env:\NODE_USE_ENV_PROXY -ErrorAction SilentlyContinue
 }
