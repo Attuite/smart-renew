@@ -56,10 +56,12 @@
     return String(value??'').trim()!==''&&Number.isFinite(+value)&&+value>=0?+value:null;
   }
   async function open(id,code){
+    const indicator=code;
+    code=HealthStandards.mapCode(indicator);
     const root=document.getElementById('indicatorMap'),token=generation;
     const live=()=>token===generation;
     const h=escapeHtml;
-    const back=`<a href="${h(SmartRenewStructure.projectHash(id,'indicators'))}/${code}">← 返回 ${code} 指标详情</a>`;
+    const back=`<a href="${h(SmartRenewStructure.projectHash(id,'indicators'))}/${indicator}">← 返回 ${indicator} 指标详情</a>`;
     root.innerHTML='<div class="result-empty">正在读取已保存的设施点位…</div>';
     try{
       let project=await freshCommunityProject(id);
@@ -72,7 +74,7 @@
       const sports=code==='C35';
       const options=()=>groups.map((g,i)=>`<option value="${i}">${h(g.label)} · ${g.count==null?'待查':g.count+' 处'}</option>`).join('');
       const heading=groups.length>1?'十五分钟生活圈':groups[0]?.label||view.metrics[code]?.label||'设施点位';
-      root.innerHTML=`<div class="hm-heading"><h2><span>${code}</span>${h(heading)}</h2>
+      root.innerHTML=`<div class="hm-heading"><h2><span>${indicator}</span>${h(heading)}</h2>
         ${groups.length>1?`<select aria-label="设施类别">${options()}</select>`:''}
         ${back}</div><div class="hm-layout"><div class="hm-view">
         <div class="hm-canvas"></div><div class="hm-controls">
@@ -197,7 +199,7 @@
             const raw=shape.getPath(),path=raw.map(p=>[lngNumber(p),latNumber(p)]);
             const size=Math.abs(AMap.GeometryUtil?.ringArea?AMap.GeometryUtil.ringArea(raw):fallbackPolygonArea(path));
             if(!Number.isFinite(size)||size<0.01){stop();message('未形成有效边界，请重新量取。');return}
-            const saveButton='<button type="button" data-save>保存并同步 C35</button>';
+            const saveButton='<button type="button" data-save>保存量取面积</button>';
             message(`${number(i)} 号量取面积 ${sqm(size)}`,saveButton+cancel);
             async function saveArea(){
               if(saving||!active())return;
@@ -219,7 +221,7 @@
                 groups=view.layers[code];
                 display(groups[0]);
                 focus(points.findIndex(p=>HealthSpatial.measurementId(p)===key));
-                showToast('面积已保存，C35 已更新','success');
+                showToast(indicator==='N28'?'已保存参考面积，请核对两年总面积差额':'面积已保存，C35 已更新','success');
               }catch(e){
                 if(active()){
                   message(e.message||'保存失败，请重试',saveButton+cancel);
@@ -330,7 +332,7 @@
         points=group?.points||[];
         const hasMerge=points.some(p=>p.members),metric=view.metrics.C35;
         const area=metric?.area??sportsArea(project);
-        const areaNote=metric?.measured?
+        const areaNote=indicator==='N28'?'量取结果含存量。请用本年度总面积减上一年度总面积。':metric?.measured?
           (metric.measured===metric.count?'已量取全部 '+metric.count+' 处，面积已用于 C35 计算。':`已量 ${metric.measured} / ${metric.count} 处，合计仅包含已量场地。`):
           area!=null?'面积取自指标台账。':hasMerge?'沿合并后的场地边界量一次面积。':'同一场地的多个点位可先合并，再量面积。';
         const count=group?.count??(points.length||view.metrics[code]?.count);

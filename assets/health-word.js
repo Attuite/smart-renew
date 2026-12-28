@@ -34,6 +34,51 @@
     });
     return xml.replace(/@@P(\d+)@@/g,(_,i)=>clean(paragraphs[i])).replace(/@@T(\d+)_(\d+)_(\d+)@@/g,(_,i,r,c)=>clean(tables[i]?.[r]?.[c]??'—'));
   }
+  // Keep the master's cover, fonts, heading styles and page numbering. Rebuild
+  // only the body from the same variable-length rows as the 2026 preview.
+  function fill2026(master,doc){
+    const split=master.indexOf('<w:sdt>');
+    const section=master.match(/<w:sectPr>[\s\S]*?<\/w:sectPr>/)?.[0];
+    if(split<0||!section)throw Error('Word 目录或版式缺失，请核对底稿');
+    const cover=fill(master.slice(0,split),[doc.chapters[0],{items:[{p:5,text:'目录'}]}]);
+    const images=new Map();
+    for(const [drawing] of master.matchAll(/<w:drawing>[\s\S]*?<\/w:drawing>/g)){
+      const id=drawing.match(/r:embed="rId(F\d+)"/)?.[1];
+      if(id)images.set(id,drawing);
+    }
+    const run=(text,style='')=>'<w:r><w:rPr>'+style+'</w:rPr><w:t xml:space="preserve">'+clean(text)+'</w:t></w:r>';
+    function paragraph(text,level=0,page=false){
+      const style=level?'<w:pStyle w:val="'+(level+2)+'"/><w:keepNext/>':'';
+      return '<w:p><w:pPr>'+style+(page?'<w:pageBreakBefore/>':'')+
+        '<w:spacing w:after="120" w:line="360" w:lineRule="auto"/></w:pPr>'+run(text)+'</w:p>';
+    }
+    function table(b){
+      const sizes=b.widths.map(n=>n*82);
+      const cell=(v,i,head)=>'<w:tc><w:tcPr><w:tcW w:w="'+sizes[i]+'" w:type="dxa"/>'+
+        (head?'<w:shd w:fill="DFEBE9"/>':'')+'<w:vAlign w:val="center"/></w:tcPr>'+
+        '<w:p><w:pPr><w:spacing w:before="60" w:after="60" w:line="280" w:lineRule="auto"/><w:ind w:firstLine="0"/></w:pPr>'+
+        run(v==null||v===''?'—':v,(head?'<w:b/>':'')+'<w:sz w:val="19"/>')+'</w:p></w:tc>';
+      const row=(cells,head=false)=>'<w:tr>'+(head?'<w:trPr><w:tblHeader/></w:trPr>':'')+cells.map((v,i)=>cell(v,i,head)).join('')+'</w:tr>';
+      const borders=['top','left','bottom','right','insideH','insideV'].map(k=>'<w:'+k+' w:val="single" w:sz="4" w:color="B7C8C7"/>').join('');
+      return '<w:tbl><w:tblPr><w:tblW w:w="8200" w:type="dxa"/><w:tblBorders>'+borders+'</w:tblBorders><w:tblLayout w:type="fixed"/></w:tblPr>'+
+        '<w:tblGrid>'+sizes.map(n=>'<w:gridCol w:w="'+n+'"/>').join('')+'</w:tblGrid>'+row(b.cols,true)+
+        b.rows.map(r=>row(r)).join('')+'</w:tbl>'+(b.rows.length?'':paragraph('暂无已核记录。'));
+    }
+    function block(b){
+      if(b.kind==='table')return table(b);
+      if(b.kind==='images')return b.images.map(f=>{
+        const pic=images.get(f.id);
+        if(!pic)throw Error(f.id+' 缺少图位');
+        return '<w:p><w:pPr><w:keepNext/><w:spacing w:line="240" w:lineRule="auto"/><w:jc w:val="center"/></w:pPr><w:r>'+pic+
+          '</w:r></w:p><w:p><w:pPr><w:jc w:val="center"/></w:pPr>'+run(f.id+'　'+f.label,'<w:sz w:val="20"/>')+'</w:p>';
+      }).join('');
+      return paragraph(b.text,b.level,b.level===1);
+    }
+    const content=doc.chapters.slice(1);
+    const toc='<w:p><w:r><w:fldChar w:fldCharType="begin" w:dirty="true"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \\o "1-1" \\h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>'+
+      run(content.map(c=>c.title).join('\n'))+'<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>';
+    return cover+toc+content.map(c=>c.items.map(block).join('')).join('')+section+'</w:body></w:document>';
+  }
   async function picture(source,slot,ratio){
     const canvas=document.createElement('canvas');
     canvas.width=source?1200:500;canvas.height=Math.round(canvas.width/ratio);
@@ -55,10 +100,17 @@
     const {bytes}=await load();
     const zip=await JSZip.loadAsync(bytes);
     zip.remove('slots.json');
-    const xml=fill(await zip.file('word/document.xml').async('string'),doc.chapters);
+    const master=await zip.file('word/document.xml').async('string');
+    const current=doc.standardVersion==='2026';
+    const xml=current?fill2026(master,doc):fill(master,doc.chapters);
+    if(current){
+      const rels='word/_rels/document.xml.rels';
+      const raw=await zip.file(rels).async('string');
+      zip.file(rels,raw.replace(/<Relationship\b[^>]*\bId="rId(F\d+)"[^>]*\/>/g,(r,id)=>doc.figures[id]?r:''));
+    }
     zip.file('word/document.xml',xml);
     const drawings=[...xml.matchAll(/<wp:extent cx="(\d+)" cy="(\d+)"[^>]*>[\s\S]*?r:embed="rId(F\d+)"/g)];
-    if(drawings.length!==68)throw Error('原稿图位不完整，导出已停止');
+    if(drawings.length!==(current?Object.keys(doc.figures).length:68))throw Error('原稿图位不完整，导出已停止');
     for(const [,w,h,id] of drawings){
       const slot=doc.figures[id];
       const source=slot.photo?imgUrl(slot.photo):'';

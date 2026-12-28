@@ -216,6 +216,7 @@
         metric.reason=metric.measured===metric.count?'已量取体育场地面积，按常住人口计算人均值。':'还剩 '+(metric.count-metric.measured)+' 处未量面积。';
       }
     }
+    if(metric&&globalThis.HealthStandards?.isNew(project))metric.reason='量取面积含存量，请使用连续两个年度的场地总面积计算差额。';
     const categories={M16:[5,'停车场'],M17:[6,'汽车充电'],M18:[7,'电动自行车充电'],C39:[9,'步行道'],M22:[10,'垃圾分类设施'],M23:[11,'物业小区'],M24:[12,'智慧设施']};
     const stored=project.communityMapPoints?.community;
     for(const [code,[cat,label]] of Object.entries(categories)){

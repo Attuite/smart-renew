@@ -82,12 +82,13 @@
     return window.escapeHtml ? window.escapeHtml(value) : String(value == null ? '' : value);
   }
 
-  window.projectDataIndexPanelHtml = function (projectId) {
+  window.projectDataIndexPanelHtml = function (projectId,edition) {
+    var use2026=edition==='2026';
     return '<div class="project-data-shell" id="projectDataIndexRoot" data-project-id="' + escape(projectId) + '">'
-      + '<div class="project-data-toolbar"><div class="project-data-toolbar-copy"><strong>数据与索引</strong><p>项目档案、住宅台账、问题、照片、指标和报告统一生成独立编号，并与下方住房安全指标使用同一个指标库。</p></div>'
+      + '<div class="project-data-toolbar"><div class="project-data-toolbar-copy"><strong>数据与索引</strong><p>项目档案、住宅台账、问题、照片、指标和报告统一生成独立编号。标准字典仅供索引，导入不会切换报告版本。</p></div>'
       + '<div class="project-data-actions">'
       + '<label class="btn btn-primary btn-sm" for="projectDataImportFile">导入数据库</label><input id="projectDataImportFile" type="file" accept=".db,.sqlite,.sqlite3,.json,application/json" onchange="importProjectDataFile(event,\'' + escape(projectId) + '\')">'
-      + '<button class="btn btn-outline btn-sm" onclick="importCityHealthStandardLibrary(\'' + escape(projectId) + '\')">载入标准指标</button>'
+      + '<button class="btn btn-outline btn-sm" onclick="importCityHealthStandardLibrary(\'' + escape(projectId) + '\','+use2026+')">'+(use2026?'载入 2026 年 55 项字典':'载入旧版 61 项字典')+'</button>'
       + '<button class="btn btn-outline btn-sm" onclick="exportProjectDataJson(\'' + escape(projectId) + '\')">导出 JSON</button>'
       + '<button class="btn btn-outline btn-sm" onclick="exportProjectDataSqlite(\'' + escape(projectId) + '\')">导出 SQLite</button>'
       + '<button class="btn btn-outline btn-sm" onclick="rebuildProjectDataIndex(\'' + escape(projectId) + '\')">同步现有数据</button>'
@@ -235,7 +236,7 @@
     return items.map(function (item) {
       var tags = (item.tags || []).slice(0, 6).map(function (tag) { return '<span class="project-data-tag">' + escape(tag) + '</span>'; }).join('');
       var source = item.source === 'smart-renew' ? '智更平台' : (item.sourceTable ? 'SQLite · ' + item.sourceTable : item.source || '导入数据');
-      return '<article class="project-data-row' + (target === item.id ? ' is-target' : '') + '" data-project-data-id="' + escape(item.id) + '" data-project-data-type="' + escape(item.dataType) + '" data-project-data-search="' + escape(JSON.stringify([item.id, item.code, item.title, item.tags, item.sourceId]).toLowerCase()) + '">'
+      return '<article class="project-data-row' + (target === item.id ? ' is-target' : '') + '" data-project-data-id="' + escape(item.id) + '" data-project-data-type="' + escape(item.dataType) + '" data-project-data-search="' + escape(JSON.stringify([item.id, item.code, item.title, item.tags, item.sourceId, item.payload?.别名]).toLowerCase()) + '">'
         + '<div class="project-data-title"><strong>' + escape(item.title || '未命名数据') + '</strong><div class="project-data-id">' + escape(item.id) + '</div></div>'
         + '<div class="project-data-type">' + escape(item.dataTypeLabel || typeLabels[item.dataType] || '其他数据') + '<small>' + escape(source) + '</small></div>'
         + '<div class="project-data-tags">' + (tags || '<span class="project-data-tag">未标记</span>') + '</div>'
@@ -258,7 +259,7 @@
     var query = String((document.getElementById('projectDataSearch') || {}).value || '').trim().toLowerCase();
     var type = String((document.getElementById('projectDataTypeFilter') || {}).value || '');
     return allIndexItems.filter(function (item) {
-      var search = JSON.stringify([item.id, item.code, item.title, item.tags, item.sourceId]).toLowerCase();
+      var search = JSON.stringify([item.id, item.code, item.title, item.tags, item.sourceId, item.payload?.别名]).toLowerCase();
       return (!query || search.indexOf(query) >= 0) && (!type || item.dataType === type);
     });
   }
@@ -406,10 +407,10 @@
     }
   };
 
-  window.importCityHealthStandardLibrary = async function (projectId) {
+  window.importCityHealthStandardLibrary = async function (projectId,use2026) {
     try {
       window.showToast('正在载入城市体检标准库', 'info');
-      var envelope = window.CITY_HEALTH_STANDARD_LIBRARY;
+      var envelope = use2026 ? HealthStandards.dictionary() : window.CITY_HEALTH_STANDARD_LIBRARY;
       if (!envelope || !Array.isArray(envelope.records)) throw new Error('标准库文件读取失败');
       var records = retargetRecords(envelope.records || [], projectId);
       var result = await api('/api/project-data/import', {

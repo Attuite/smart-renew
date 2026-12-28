@@ -15,6 +15,7 @@
     C55:['已投用并接入预警的楼栋数','应接入预警的高层建筑总数','栋','预警覆盖率']
   };
   function fieldsFor(spec){
+    if(spec.pairInput)return spec.fields;
     const k=spec.code,labels=totals[k];
     if(labels)return ['done','total'].map((name,i)=>({key:k+'.'+name,label:labels[i],unit:labels[2]}));
     return pairs[k]?.map(n=>spec.fields[n-1]);
@@ -56,7 +57,7 @@
     // Never carry a previous scope's totals over to a different polygon or period.
     if(batch.scopeResidents)return info;
     const values=new Set();
-    for(const code of residentCodes){
+    for(const code of globalThis.HealthStandards?.isNew(p)?[]:residentCodes){
       const prev=batch.results?.[code];
       if(prev?.mode==='不适用')continue;
       const rawKey=code+'.04';
@@ -80,7 +81,7 @@
     if(text&&!validResidents(text))throw Error('请填写正整数人数，没有数据时留空');
     const record={count:text?String(+text):'',source:String(source).trim(),period:current.period};
     const results={...batch.results};
-    for(const k of residentCodes){
+    for(const k of globalThis.HealthStandards?.isNew(p)?[]:residentCodes){
       if(!results[k])continue;
       const item={...results[k],raw:{...results[k].raw}};
       delete item.bottom;
@@ -178,7 +179,27 @@
     const rate=+covered/+total*100;
     return {rate,text:rateText(rate)+'%',grade:rate>=100?'优良':rate>=80?'中等':'不足'};
   }
+  // Reference values in the handbook are distinct from locally approved thresholds.
+  // Accept an explicit project target only, in the indicator's own unit.
+  function projectGrade(exact,threshold){
+    const rule=String(threshold||'').normalize('NFKC').replace(/\s/g,'').replace(/^>=/,'≥').replace(/^<=/,'≤');
+    if(!rule)return {grade:'未评级',threshold:''};
+    const m=rule.match(/^(≥|≤|=|>|<)(\d+(?:\.\d+)?)$/);
+    if(!m||!Number.isFinite(+m[2]))return {error:'项目目标请按本项单位填写，例如 ≥80、≤6 或 =0'};
+    const v=+m[2];
+    const pass={'≥':exact>=v,'≤':exact<=v,'=':exact===v,'>':exact>v,'<':exact<v}[m[1]];
+    return {grade:pass?'达标':'未达标',threshold:rule};
+  }
   function comparison(t,x=t.x,calc=calculate(t,x),preview=false){
+    if(t.edition==='2026'){
+      const stale=t.state==='待复核'&&!preview;
+      const graded=!stale&&['达标','未达标'].includes(calc.grade);
+      const hint=stale?'口径或来源有变化，请重新核定':calc.error||calc.detail||(!x.threshold?'未设置项目目标，仅统计实测值':'按项目填写的目标判定');
+      return {standard:'项目目标',target:x.threshold?x.threshold+t.unit:'未设定',basis:'项目填报',
+        actual:'指标值',value:stale?'待复核':calc.value||'待补充',hint,preview:preview||!t.ok,
+        kind:graded?(calc.grade==='达标'?'pass':'fail'):'pending',
+        status:stale?'待复核':x.mode==='不适用'?'不适用':graded?calc.grade:calc.error?(t.mapMetric||t.facility?.count?'待核实':'待补充'):t.ok?'已核定':'待核'};
+    }
     const custom=String(x.threshold||'').trim();
     const manual=!x.grading&&!!custom;
     const band=x.grading==='band'||(!manual&&!x.grading&&t.objects);
@@ -260,10 +281,50 @@
       (n>limit?'高于':'低于')+(band?'优良线':'标准')+' '+gap+(unit==='%'?' 个百分点':unit);
     return {...result,status:band?(ok?'达到优良':'未达优良'):(ok?'已达标':'未达标'),kind:ok?'pass':'fail',hint};
   }
+  // In the handbook, two-year change, grouped rates and emergency water
+  // supply have different arithmetic. A blank is never a zero.
+  function handbookReading(t,x){
+    const raw=t.pair.map((f,i)=>i===0?x.top:i===1?x.bottom:x.raw?.[f.key]);
+    if(!raw.every(numeric))return {error:t.types?'请填齐各项原始量。无适用对象的分类请核实后两项均填 0':'请填齐本项原始量，未知值请保留为空'};
+    const a=raw.map(Number);
+    if(t.pair.some((f,i)=>['人','件','栋','个','处','项','人次','套（间）'].includes(f.unit)&&!Number.isSafeInteger(a[i])))
+      return {error:'人数和数量请填写整数'};
+    let [top,bottom]=a,detail='';
+    if(t.code==='N12'){
+      const exact=top-bottom-a[2];
+      return exact<0?{error:'供给超过需求，请逐小区复核，不能跨小区抵销缺口'}:{exact,n:String(exact)};
+    }
+    if(t.net){
+      const exact=Number((top-bottom).toFixed(8));
+      return {exact,n:String(exact)};
+    }
+    if(t.code==='N44')top+=a[2];
+    if(t.types){
+      top=bottom=0;
+      const lines=[],rates=[];
+      for(const [i,label] of t.types.entries()){
+        const done=a[i*2],total=a[i*2+1];
+        if(done>total)return {error:label+'的分子不能超过对应总数'};
+        top+=done;bottom+=total;
+        const rate=total?rateText(100*done/total)+'%':'无应实施对象';
+        rates.push(label+' '+rate);
+        lines.push(label+' '+done+' / '+total+(t.code==='R54'?'':'（'+rate+'）'));
+      }
+      detail=lines.join('，');
+      if(t.code==='R54'&&bottom)return {classification:rates.join(' · '),detail};
+    }
+    if(!bottom)return {error:'分母必须大于 0，无适用对象时请勾选不适用'};
+    const percent=t.unit==='%';
+    if(percent&&!t.unbounded&&top>bottom)return {error:'分子不能超过对应总数'};
+    const exact=(percent?100:1)*top/bottom;
+    return {exact,n:percent?rateText(exact):exact.toFixed(2),detail};
+  }
   function calculate(t,x){
     const fail=error=>({error,value:'',grade:'未评级',ratio:''});
     if(x.mode==='不适用')return {value:'不适用',grade:'不参与等级评价',ratio:''};
-    let n=x.entry,ratio='',exact,threshold=x.threshold||'';
+    if(t.edition==='2026'&&x.mode==='空间分析')return fail('点位初筛只作参考，需填写实测面积');
+    if(t.types&&x.mode!=='分子分母复算')return fail('请分别填报各分类的两项原始量');
+    let n=x.entry,ratio='',exact,detail='',threshold=x.threshold||'';
     const percent=/[%％]/.test(t.unit)||['C39','C40'].includes(t.code);
     const unit=percent?'%':t.unit||'';
     if(x.mode==='对象去重'){
@@ -280,6 +341,11 @@
       if(!threshold)threshold=targets[t.code]+'%（Word 模板参考标准）';
     }else if(x.mode==='按达标类别数'){
       return fail('旧版手填类别数已停用，请同步街区空间分析');
+    }else if(t.revision&&t.pair&&x.mode==='分子分母复算'){
+      const result=handbookReading(t,x);
+      if(result.error)return fail(result.error);
+      if(result.classification)return {value:result.classification,ratio:'',detail:result.detail,grade:'未评级',threshold:''};
+      ({n,exact,detail=''}=result);
     }else if(x.mode==='分子分母复算'){
       const bottom=t.residents?t.residents.count:x.bottom;
       if(t.rateName){
@@ -290,7 +356,7 @@
       }
       if(t.residents&&!validResidents(bottom))return fail('请先在片区资料中补充常住人口');
       if(!numeric(x.top)||!numeric(bottom)||+bottom<=0)return fail(t.residents?'请补充本项面积':'请填写两项数据，总量需大于 0');
-      if(t.pair&&t.pair.some((f,i)=>['人','件','栋','个','处'].includes(f.unit)&&!Number.isSafeInteger(+(i?bottom:x.top))))
+      if(t.pair&&t.pair.some((f,i)=>['人','件','栋','个','处','套（间）'].includes(f.unit)&&!Number.isSafeInteger(+(i?bottom:x.top))))
         return fail('人数和数量请填写整数');
       if(percent&&+x.top>+bottom)return fail('已完成或覆盖的数量不能超过总量');
       exact=+x.top*(percent?100:1)/+bottom;
@@ -300,14 +366,24 @@
       if(!rates.concat(weights).every(v=>numeric(v)&&+v<=100)||Math.abs(weights.reduce((s,v)=>s+Number(v),0)-100)>1e-6)return fail('三项达标率应在 0–100 之间，权重合计应为 100%');
       n=(rates.reduce((s,v,i)=>s+Number(v)*Number(weights[i]),0)/100).toFixed(2);
     }
-    if(!numeric(n)||percent&&+n>100)return fail(percent?'请输入 0–100 之间的数值':'请填写非负数值');
+    if(t.net&&(!present(n)||!Number.isFinite(+n)))return fail('请填写年度净增量，可以为负数');
+    if(!t.net&&(!numeric(n)||percent&&!t.unbounded&&+n>100))return fail(percent?'请输入 0–100 之间的数值':'请填写非负数值');
     if(t.code==='B30'&&+n>10)return fail('跨河通道便捷度满分为 10 分');
-    if(['栋','个','起','条'].includes(t.unit)&&!Number.isInteger(+n))return fail('数量必须为整数');
+    if(['栋','个','起','条','座'].includes(t.unit)&&!Number.isSafeInteger(+n))return fail('数量必须为整数');
     if(t.objects&&x.mode==='台账录入'&&+n<t.proposal)return fail('登记值小于已核实的问题对象数量');
     if(t.fullCount&&+n>t.fullCount&&t.complete)return fail('数量超出当前台账底数');
     if(t.objects&&x.mode==='台账录入'&&t.complete&&t.fullCount){
       exact=100*Number(n)/t.fullCount;
       ratio=exact.toFixed(2)+'%';
+    }
+    if(t.edition==='2026'){
+      // For housing and estates the submitted indicator is a count. Its
+      // supplementary issue ratio is never compared with a target in buildings.
+      const measured=t.objects?+n:(exact??+n);
+      const rating=projectGrade(measured,threshold);
+      if(rating.error)return fail(rating.error);
+      if(percent&&!t.unbounded&&+rating.threshold.replace(/^[≥≤=><]/,'')>100)return fail('百分比目标不能超过 100');
+      return {value:String(n)+unit,ratio,detail,exact:measured,...rating};
     }
     if(exact==null)exact=+n;
     let grade='未评级';
@@ -397,7 +473,7 @@
       const n=p.value??p['指标值']??p['结果']??p['数值'];
       if(present(n)){
         const v=String(n).trim().replace(/[%％]$/,'');
-        if(numeric(v))values.push(+v);
+        if(numeric(v)||row.net&&present(v)&&Number.isFinite(+v))values.push(+v);
       }
       for(const f of row.rateName?pair:row.fields){
         const v=p.raw?.[f.key]??p[f.key]??p[f.label];
@@ -405,6 +481,11 @@
       }
     }
     const source='项目数据索引 · '+k;
+    if(row.revision&&pair){
+      const complete=pair.every(f=>numeric(raw[f.key]));
+      if(complete)return {mode:'分子分母复算',top:raw[pair[0].key],bottom:raw[pair[1].key],source,raw};
+      if(row.types||pair.some(f=>present(raw[f.key])))return {raw};
+    }
     if(row.residents&&numeric(raw[k+'.03']))
       return {mode:'分子分母复算',top:raw[k+'.03'],source,raw};
     if(row.rateName&&pair.every(f=>numeric(raw[f.key])))
@@ -421,7 +502,7 @@
       return {mode:'分子分母复算',top,mapArea:true,source:'体育场地地图量取 · '+row.mapMetric.measured+' 处',
         raw:{...raw,'C35.03':top}};
     }
-    if(['B26','B27'].includes(k)&&imported.length){
+    if(!row.revision&&['B26','B27'].includes(k)&&imported.length){
       const deficits=new Map();
       for(const {payload:p} of imported){
         const field=i=>p.raw?.[k+'.0'+i]??p[k+'.0'+i]??p[row.fields[i-1].label];
@@ -432,7 +513,7 @@
       return {mode:'台账录入',entry:String([...deficits.values()].reduce((a,b)=>a+b,0)),source,raw:imported.length===1?raw:{}};
     }
     if(objects&&linked.length)return {mode:'对象去重',population:'all',source:'住宅台账与已归档的人工复核记录',raw};
-    if(k==='B25'||present(spatialValue))return {mode:'空间分析',source:'社区／街区空间分析 · '+(k==='B25'?'八类设施空间初判':'小区点位覆盖估算'),raw};
+    if(k==='B25'||(!row.edition&&present(spatialValue)))return {mode:'空间分析',source:'社区／街区空间分析 · '+(k==='B25'?'八类设施空间初判':'小区点位覆盖估算'),raw};
     return {raw};
   }
   function missingSource(code,photos){
@@ -452,45 +533,61 @@
     const computed=[];
     // B25 also reads the approved B24/B28 coverage, so resolve those first.
     for(const spec of [...standard.filter(s=>s.code!=='B25'),...standard.filter(s=>s.code==='B25')]){
-      const k=spec.code,saved=batch.results?.[k]||{},housing=k[0]==='H',objects=housing||k[0]==='M';
-      const evidence=all.filter(f=>f.code===k),linked=evidence.filter(f=>!f.reason);
+      const k=spec.code,stored=batch.results?.[k],housing=k[0]==='H',objects=!spec.evidenceOnly&&(housing||k[0]==='M');
+      const outdated=!!(spec.revision&&stored&&stored.revision!==spec.revision);
+      const saved=outdated?{}:stored||{};
+      const prior=outdated?stored:batch.previousResults?.[k];
+      const mapKey=spec.mapCode||k;
+      // A photo can show corrosion, but cannot establish pipeline age or a professional assessment.
+      const evidence=all.filter(f=>f.code===k),linked=spec.evidenceOnly?[]:evidence.filter(f=>!f.reason);
       const affected=unique(linked.map(f=>housing?JSON.stringify([f.estate,f.building]):f.estate));
-      const imported=src.imports.filter(a=>unitCode(a.payload?.['指标编码']||a.code)===k);
+      const imported=src.imports.filter(a=>{
+        const v=a.payload?.['标准版本']||a.payload?.standardVersion;
+        const pl=a.payload||{},revision=pl['口径版本']||pl.revision;
+        if(spec.revision){
+          if(revision!==spec.revision||v&&String(v)!==spec.edition)return false;
+          if(pl['单位']&&pl['单位']!==spec.unit||pl.unit&&pl.unit!==spec.unit)return false;
+          if((pl['序号']||pl.seq)&&String(pl['序号']||pl.seq)!==spec.seq)return false;
+        }else if(revision||v&&v!=='legacy-57')return false;
+        return unitCode(pl['指标编码']||a.code)===k;
+      });
       const units=(!saved.mode||saved.auto)&&inventoryInputs(k,imported,estates,linked);
       const places=(units?.affected||saved.affected||[]).filter(id=>estates.some(o=>o.id===id));
       const normal=(units?.normal||saved.normal||[]).filter(key=>estates.some(o=>housing?o.buildings.some(([id])=>JSON.stringify([o.id,id])===key):o.id===key));
       const proposal=unique([...affected,...(k[0]==='M'?places:[])]).length;
       const spatial=[];
-      const merged=(view.layers[k]||[]).flatMap(layer=>layer.points.filter(p=>p.members));
+      const merged=(view.layers[mapKey]||[]).flatMap(layer=>layer.points.filter(p=>p.members));
       for(const [dim,analysis] of Object.entries(maps)){
         if(!view.valid[dim])continue;
-        const layer=merged.length&&dim==='community'&&view.layers[k][0].type===k?view.layers[k][0]:null;
-        const key='cat'+sites[dim]?.[k],count=layer?.count??analysis.counts?.[key];
+        const layer=merged.length&&dim==='community'&&view.layers[mapKey][0].type===mapKey?view.layers[mapKey][0]:null;
+        const key='cat'+sites[dim]?.[mapKey],count=layer?.count??analysis.counts?.[key];
         if(present(count))spatial.push({label:data.categories?.[dim]?.[key]?.shortName||key,count,range:analysis.scopeLabel,date:analysis.timestamp,
-          names:layer?layer.points.map(p=>p.name):analysis.facilities?.[key]||[],piles:k==='M17'?analysis.extraMetrics?.chargePileTotal:null});
+          names:layer?layer.points.map(p=>p.name):analysis.facilities?.[key]||[],piles:mapKey==='M17'?analysis.extraMetrics?.chargePileTotal:null});
       }
-      const fullCount=housing?houses:objects?estates.length:null;
+      const fullCount=housing?houses:k[0]==='M'?estates.length:null;
       const life=k==='B25'?HealthSpatial.lifeCircle(view,computed):null;
       const facility=view.rows.find(r=>r.code===k);
-      const service={M11:'elder',M15:'shop',M19:'center',M20:'health',B26:'sport',C41:'park'}[k];
+      const service={M11:'elder',M15:'shop',M19:'center',M20:'health',B26:'sport',C41:'park'}[mapKey];
       const detail=service&&view.rows.find(r=>r.key===service);
       if(detail&&(detail.count||detail.surveyed))spatial.push({label:detail.label,count:detail.count,names:detail.names,range:'空间分析'});
       const inputs=[scope,spec.code,spec.expression,objects?roster:null,evidence,spatial,imported.map(i=>[i.id,i.payload])];
       if((life||facility)&&(view.sources.length||view.outdated))inputs.push(view.basis,life);
       // These map summaries only reformat category counts already fingerprinted in
       // spatial. Adding them to the report must not invalidate a signed manual result.
-      if(view.metrics[k]&&!['M22','M23','M24','C39'].includes(k))inputs.push(view.metrics[k]);
+      if(spec.edition)inputs.push(spec.edition,spec.revision,spec.definition,spec.seq,spec.name,spec.unit,batch.meta?.year,batch.meta?.period||p.plannedPeriod);
+      if(view.metrics[mapKey]&&!['M22','M23','M24','C39'].includes(k))inputs.push(view.metrics[mapKey]);
       if(merged.length)inputs.push(merged);
-      const residents=residentCodes.includes(k)?src.residents:null;
+      const residents=!spec.revision&&residentCodes.includes(k)?src.residents:null;
       if(residents)inputs.push(residents);
       // A past result in a different unit must be checked before entering a report again.
       if(k==='C47')inputs.push('C47-percent');
-      if(k==='C56')inputs.push('C56-platform-coverage');
+      if(k==='C56'&&!spec.edition)inputs.push('C56-platform-coverage');
+      if(k==='R55')inputs.push(batch.plans||[]);
       const basis=fingerprint(inputs);
-      const row={...spec,pair:fieldsFor(spec),rateName:totals[k]?.[3],objects,fullCount,complete:housing?complete:!!estates.length,proposal,surveyed:unique([...normal,...affected,...(k[0]==='M'?places:[])]).length,evidence,linked,spatial,imported,basis,
-        mapMetric:view.metrics[k],waitFor:missingSource(k,photos),life,facility,units,detail:detail&&(detail.count||detail.surveyed)?detail:null,spatialValue:life?life.value:(facility?.surveyed||facility?.coverage===100?facility?.coverage:null)};
+      const row={...spec,prior,outdated,pair:fieldsFor(spec),rateName:spec.revision?undefined:totals[k]?.[3],objects,fullCount,complete:housing?complete:!!estates.length,proposal,surveyed:unique([...normal,...affected,...(k[0]==='M'?places:[])]).length,evidence,linked,spatial,imported,basis,
+        mapMetric:view.metrics[mapKey],waitFor:missingSource(k,photos),life,facility,units,detail:detail&&(detail.count||detail.surveyed)?detail:null,spatialValue:life?life.value:(facility?.surveyed||facility?.coverage===100?facility?.coverage:null)};
       row.residents=residents;
-      const auto=automatic(row);
+      const auto=outdated?{raw:{}}:automatic(row);
       const replace=k==='B25'&&saved.mode!=='不适用'&&(saved.mode==='按达标类别数'||maps.block?.healthSpatial||maps.community?.healthSpatial||view.outdated);
       const refresh=replace||saved.mode==='空间分析'||saved.auto||
         (auto.mapArea&&!saved.approved&&saved.mode!=='不适用'&&!present(saved.top)&&!present(saved.entry)&&!present(saved.raw?.['C35.03']));
@@ -498,7 +595,7 @@
       if(refresh&&!auto.mode){
         for(const key of ['entry','top','bottom','mode'])delete x[key];
       }
-      if(row.rateName&&!x.mode)x.mode='分子分母复算';
+      if((row.rateName||row.pairInput)&&!x.mode)x.mode='分子分母复算';
       if(saved.mapArea&&!auto.mapArea){
         delete x.mapArea;
         if(!auto.raw['C35.03'])delete x.raw['C35.03'];
@@ -518,11 +615,13 @@
       if(!saved.mode&&auto.mode==='空间分析'&&!present(row.spatialValue))x.source='';
       row.x=x;
       const calc=calculate(row,x);
-      const ok=!!(x.approved&&x.reviewer&&x.source&&basis===x.basis&&!calc.error);
-      const state=ok?(x.mode==='不适用'?'不适用':'已核定'):x.approved?'待复核':(x.mode==='空间分析'||x.mapArea||row.rateName)&&calc.error?'待补':x.mode?'待核':linked.length||spatial.length||imported.length||row.mapMetric?'待核':'待补';
+      const confirmed=!spec.revision||x.mode==='不适用'||
+        ((!spec.needsYear||/^[12]\d{3}$/.test(x.dataYear))&&(k!=='C54'||x.confirmMeasure));
+      const ok=!!(confirmed&&x.approved&&x.reviewer&&x.source&&basis===x.basis&&!calc.error);
+      const state=ok?(x.mode==='不适用'?'不适用':'已核定'):(outdated||x.approved)?'待复核':(x.mode==='空间分析'||x.mapArea||row.rateName||row.pairInput)&&calc.error?'待补':x.mode?'待核':linked.length||spatial.length||imported.length||row.mapMetric?'待核':'待补';
       if(ok&&objects&&x.mode==='台账录入'&&+x.entry!==proposal)warnings.push(k+' 登记数量与已核实的问题对象明细不一致');
       if(state==='待复核')warnings.push(`${k} 来源已变化，请重新核定`);
-      computed.push({...row,ok,state,value:ok?calc.value:state,grade:ok?calc.grade:'未评级',ratio:ok?calc.ratio:'',coverage:ok?calc.coverage:undefined,rule:ok?calc.threshold:''});
+      computed.push({...row,ok,state,detailText:ok?calc.detail:'',value:ok?calc.value:state,grade:ok?calc.grade:'未评级',ratio:ok?calc.ratio:'',coverage:ok?calc.coverage:undefined,rule:ok?calc.threshold:''});
     }
     const results=standard.map(s=>computed.find(t=>t.code===s.code));
     const enabled=results.filter(t=>t.ok);
@@ -537,7 +636,7 @@
     }
     if(all.some(f=>f.reason==='尚未归档'))warnings.push('尚有分析问题未归档');
     const title=meta.title||`${p.name||'未命名项目'}城市体检报告`;
-    const findings=all.filter(f=>!f.reason&&results.some(t=>t.code===f.code));
+    const findings=all.filter(f=>!f.reason&&results.some(t=>t.code===f.code&&!t.evidenceOnly));
     const {chapters,figures,readings}=bindHealthWord({layout,project:p,batch,src,results,findings,meta,org,period,title,warnings});
     return {title,chapters,figures,readings,warnings,src,results,enabled,pending,findings,layout};
   }

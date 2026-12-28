@@ -26,7 +26,7 @@
       text+=`按${m.radius}米直线半径估算，覆盖${m.covered}/${m.total}个小区点位（${m.rate}），未覆盖${m.total-m.covered}个。`;
     }else if(m.measured){
       short='已量 '+m.summary;
-      text+=`已量取${m.measured}/${m.count}处，合计${m.summary}。`+(!t.residents?.count?'人均值待补常住人口。':'');
+      text+=`已量取${m.measured}/${m.count}处，合计${m.summary}。`+(t.code==='N28'?'量取值含存量，请核对连续两个年度的总面积差额。':!t.residents?.count?'人均值待补常住人口。':'');
     }else if(m.names?.length)text+='候选点包括'+m.names.slice(0,3).join('、')+'。';
     if(m.pointsOnly){
       short='点位 '+m.count+' 处';
@@ -53,7 +53,7 @@
       value=calc.value;
       ratio=calc.ratio;
       source=x.source||x.mode;
-      observations.push(`按${source}试算为${value}`+(ratio?'，问题占比为'+ratio:'')+(calc.coverage?'，平台覆盖率为'+calc.coverage:'')+'。');
+      observations.push(`按${source}试算为${value}`+(calc.detail?'，'+calc.detail:'')+(ratio?'，问题占比为'+ratio:'')+(calc.coverage?'，平台覆盖率为'+calc.coverage:'')+'。');
     }else if(t.objects&&t.linked.length){
       const n=new Set(t.linked.map(a=>t.code[0]==='H'?JSON.stringify([a.estate,a.building]):a.estate)).size;
       value='已发现 '+n+t.unit;
@@ -61,7 +61,7 @@
       observations.push('已归档问题去重后涉及'+n+t.unit+'，调查底数待核实。');
     }
     if(map){
-      if(!observations.length)value=map.short;
+      if(!observations.length)value=t.edition?'待核实':map.short;
       source=[source,'地图初筛'].filter(Boolean).join('、');
       observations.push('地图初筛'+(map.partial?'（检索不全）':'')+'显示，'+map.text);
     }
@@ -76,6 +76,7 @@
     const byCode=Object.fromEntries(results.map(t=>[t.code,t]));
     const dim=d=>results.filter(t=>t.code[0]===d).sort((a,b)=>a.code.localeCompare(b.code)),ordered=['C','B','M','H'].flatMap(dim);
     const readings=Object.fromEntries(results.map(t=>[t.code,reportReading(t)]));
+    if(layout.edition==='2026')return bindHealth2026({layout,project:p,batch,src,results,readings,findings,meta,org,period,title,warnings});
     const reading=t=>readings[t.code];
     const unique=a=>[...new Set(a.filter(Boolean))].join('、');
     const figureMap={},used=new Set(),refs={},values={},wordText={},tables={};

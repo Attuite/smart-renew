@@ -12,11 +12,50 @@ export function nextReportVersion(existing) {
   return (Array.isArray(existing) ? existing : []).reduce((max, item) => Math.max(max, number(item.version)), 0) + 1;
 }
 
+// The API is packaged independently of the static site. Check the ordered data
+// keys as well as the sequence, so a legacy metric can't fill a new slot.
+const manualRevision = '2026-05';
+const codes2026 = [
+  'H01', 'H02', 'H03', 'H04', 'H06', 'H08', 'H09', 'H10',
+  'N09', 'N10', 'N11', 'N12', 'M18', 'N14', 'N15', 'M22', 'M23', 'M24',
+  'B24', 'B26', 'B27', 'B28', 'B29', 'B32', 'B33', 'B34',
+  'N27', 'N28', 'C36', 'C37', 'C42', 'C44', 'N33', 'C45', 'C46', 'N36', 'N37', 'N38', 'N39', 'C53', 'N41', 'C47', 'N43', 'N44', 'N45', 'N46', 'N47', 'C48', 'N49', 'N50', 'C54', 'C55', 'C56',
+  'R54', 'R55'
+];
+function matchesStandard(project, report) {
+  const version = report.standardVersion || 'legacy-57';
+  const stored = project.healthBook;
+  if (stored?.standardVersion && stored.standardVersion !== version) return false;
+  if (version === '2026') {
+    if (!stored?.standardVersion && Object.keys(stored?.results || {}).length) return false;
+    // Existing snapshots are read as stored. New reports may only use the
+    // handbook revision, including all 29 city indicators in the same dimension.
+    if (report.revision !== manualRevision || report.results.length !== codes2026.length) return false;
+    return report.results.every((t, i) => {
+      const dim = i < 8 ? '住房' : i < 18 ? '小区（社区）' : i < 26 ? '街区' : '城区（城市）';
+      if (t?.code !== codes2026[i] || String(t.seq) !== String(i + 1)
+          || t.revision !== manualRevision || t.dimension !== dim) return false;
+      if (!['已核定', '不适用'].includes(t.state)) return true;
+      const row = stored?.results?.[t.code];
+      if (!row?.approved || row.revision !== manualRevision || row.basis !== t.basis
+          || row.name !== t.name || row.unit !== t.unit || row.value !== t.value) return false;
+      if (t.state === '不适用') return row.mode === '不适用';
+      if (row.mode === '不适用') return false;
+      if (['N28', 'C42'].includes(t.code) && !/^[12]\d{3}$/.test(row.dataYear)) return false;
+      if (t.code === 'C54' && !row.confirmMeasure) return false;
+      if (['C53', 'R54'].includes(t.code) && (!row.detail || row.detail !== t.detail)) return false;
+      return true;
+    });
+  }
+  return version === 'legacy-57' && report.results.length === 57
+    && new Set(report.results.map(t => t.code)).size === 57;
+}
+
 export function buildReportSnapshot({ project, issues, photos, analyses, existing, generatedBy, healthReport }) {
   if (healthReport) {
     const { chapters, results, warnings, state } = healthReport;
     if (!Array.isArray(chapters) || chapters.length !== 11 || !chapters.every(c => c.title && Array.isArray(c.items))
-        || !Array.isArray(results) || new Set(results.map(t => t.code)).size !== 57 || results.length !== 57
+        || !Array.isArray(results) || !matchesStandard(project, healthReport)
         || !Array.isArray(warnings) || !['初稿','定稿'].includes(state)) throw new Error('报告章节或指标不完整');
     if (state === '定稿' && (warnings.length || chapters.some(c => !c.approved)
         || results.some(t => !['已核定','不适用'].includes(t.state) || !project.healthBook?.results?.[t.code]?.approved))) {

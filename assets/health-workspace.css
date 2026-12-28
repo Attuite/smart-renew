@@ -99,6 +99,15 @@
 /* 智更的深绿操作区与浅色稿纸 */
 .hb {--ink:#edf3ee;--line:#30463e;--paper:#0d1c19;--muted:#a6b8af;--gold:#e4b375}
 .hb-header {border-color:#3e574e}
+.hb-standard,.hb-standard>div{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap}
+.hb-standard{justify-content:space-between;color:var(--muted);font-size:13px;padding:14px 0;border-bottom:1px solid var(--line)}
+.hb-standard strong{font-size:15px;color:var(--ink)}
+.hb-standard a{color:#efc68f;text-underline-offset:4px}
+.hb-standard a:hover{color:#fff}
+.hb-key{display:block;font:11px/1.4 monospace;color:var(--muted)}
+.hb-catalog td:nth-child(2){white-space:normal;min-width:145px}
+.hb-catalog td:nth-child(5){white-space:normal;max-width:155px;overflow-wrap:anywhere}
+.hb-dialog .hb-verdict b{overflow-wrap:anywhere}
 .hb-stats b,.hb-sources a,.hb-text,.hb-dialog summary {color:#efc68f}
 .hb-sources a:hover,.hb-text:hover {color:#fff}
 .hb .btn-primary,.hb .hb-tabs [aria-pressed=true],.hb .hb-book nav button[aria-pressed=true] {color:#081713;background:#d39a58;border-color:#d39a58}

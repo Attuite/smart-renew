@@ -262,10 +262,12 @@ export function buildNativeProjectIndex(project, analysisRecords = []) {
       });
     });
   });
+  const currentStandard = project.healthBook?.standardVersion === '2026';
   for (const [code, item] of Object.entries(project.healthBook?.results || {})) {
+    const previous = currentStandard && item.revision !== '2026-05';
     add({
-      dataType: 'indicatorResult', sourceId: 'health-' + code, code,
-      title: item.name || code, source: 'health-book', tags: ['指标核算', item.mode],
+      dataType: 'indicatorResult', sourceId: (currentStandard ? 'health-2026-' : 'health-') + code, code,
+      title: item.name || code, source: 'health-book', tags: ['指标核算', previous ? '原 2026 版 · 待复核' : currentStandard ? '2026 年手册指标' : '原项目版', item.mode],
       references: [{ targetId: makeProjectDataId(projectId, 'project', ':' + projectId), relation: '所属项目' }],
       payload: item
     });
